@@ -25,6 +25,8 @@ pub struct Config {
     pub ram_warn_mb: u64,
     /// "code" opens files in VS Code at the right line. Empty = the default app.
     pub editor: String,
+    /// Where Ctrl+click on a file path opens it: "grace" (next to the chat) or "editor".
+    pub open_files_in: String,
     pub copy_on_select: bool,
     pub confirm_multiline_paste: bool,
     pub cursor_blink: bool,
@@ -108,6 +110,7 @@ impl Default for Config {
             fallback_shell: "powershell.exe -NoLogo".into(),
             ram_warn_mb: 1024,
             editor: "code".into(),
+            open_files_in: "grace".into(),
             copy_on_select: false,
             confirm_multiline_paste: true,
             cursor_blink: true,
@@ -222,6 +225,7 @@ fn default_file_text(cfg: &Config) -> String {
          # scrollback_lines : old lines kept per pane. More lines = more RAM.\n\
          # ram_warn_mb      : tab RAM badge turns amber above this, red above twice this.\n\
          # editor           : \"code\" opens clicked files in VS Code at the line. \"\" = default app.\n\
+         # open_files_in    : Ctrl+click on a path: \"grace\" shows it next to the chat, \"editor\" opens your editor.\n\
          # voice_engine     : the mic. \"auto\" = Whisper on this PC (downloaded once, about 160 MB).\n\
          #                    Or Windows' engines: \"windows\", \"modern\", \"offline\", \"win+h\".\n\
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\
@@ -238,6 +242,9 @@ pub struct SavedSession {
     pub window: Option<SavedWindow>,
     pub tabs: Vec<SavedTab>,
     pub active: usize,
+    /// The project sidebar: open or not, and its width.
+    #[serde(default)]
+    pub sidebar: Option<(bool, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -252,6 +259,9 @@ pub struct SavedWindow {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SavedTab {
     pub title: Option<String>,
+    /// Set by "Move to project" (projects.rs); None = its folder decides.
+    #[serde(default)]
+    pub project: Option<String>,
     pub layout: SavedNode,
 }
 
@@ -267,6 +277,16 @@ pub struct SavedPane {
     pub cwd: Option<String>,
     pub claude_session: Option<String>,
     pub claude_name: Option<String>,
+    /// See `Pane::account` and `Pane::agreed`. Not written for the normal account.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed: Option<String>,
+    /// A file pane's files (path, first line on screen), and which one is open.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<(String, u32)>,
+    #[serde(default)]
+    pub file: usize,
 }
 
 pub fn session_path() -> PathBuf {

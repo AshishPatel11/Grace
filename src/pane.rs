@@ -87,6 +87,10 @@ pub enum AppEvent {
     Ipc(crate::ipc::Request),
     /// The mic heard something (see voice.rs).
     Voice(crate::voice::VoiceEvent),
+    /// News about a file on screen (see fileview.rs).
+    File(crate::fileview::FileEvent),
+    /// Each project's branch, and each folder's project (see sidebar.rs).
+    Projects(crate::sidebar::ProjectNews),
 }
 
 #[derive(Clone, Copy)]
@@ -228,6 +232,10 @@ pub struct SpawnArgs<'a> {
     pub cell_h: f32,
     pub scrollback: usize,
     pub tx: Sender<AppEvent>,
+    /// Its Claude account ("" = the normal one), and whether you agreed in Grace to continue
+    /// this chat with it (accounts.rs).
+    pub account: &'a str,
+    pub agreed: bool,
     /// Reuse an existing screen (keeps the old output above the new shell).
     pub reuse: Option<(TermRef, Arc<Mutex<Option<EventLoopSender>>>)>,
 }
@@ -267,7 +275,7 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
     // not finish (a tab closed while Claude was still starting counts). Then chats run in
     // the classic mode, where the input box scrolls away with the chat. When your Claude
     // settings ask for full-screen, keep it on (Claude's own override for that switch).
-    if std::env::var_os("CLAUDE_CODE_NO_FLICKER").is_none() && claude_wants_fullscreen() {
+    if std::env::var_os("CLAUDE_CODE_NO_FLICKER").is_none() && claude_wants_fullscreen(a.account) {
         env.insert("CLAUDE_CODE_NO_FLICKER".to_string(), "1".to_string());
     }
     env.insert("GRACE_PANE".to_string(), a.pane.to_string());
@@ -276,6 +284,7 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
     // If Grace was started from Warp, stop the Warp plugin from thinking it runs in Warp.
     env.insert("WARP_CLI_AGENT_PROTOCOL_VERSION".to_string(), String::new());
     env.insert("WARP_TERMINAL_SESSION_UUID".to_string(), String::new());
+    crate::accounts::add_env(&mut env, a.account, a.agreed);
     let opts = tty::Options {
         shell: Some(tty::Shell::new(a.cmd.to_string(), Vec::new())),
         working_directory: a.cwd.filter(|d| std::path::Path::new(d).is_dir()).map(Into::into),
@@ -283,7 +292,10 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
         env,
         escape_args: false,
     };
-    let pty = tty::new(&opts, ws, a.pane)?;
+    let hidden = crate::accounts::hide_logins(a.account);
+    let pty = tty::new(&opts, ws, a.pane);
+    drop(hidden);
+    let pty = pty?;
     let pid = pty.child_watcher().pid().map(|p| p.get()).unwrap_or(0);
     let job = if pid != 0 { make_job(pid) } else { None };
     let ev_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
@@ -315,6 +327,16 @@ pub struct Pane {
     pub dormant: Option<Dormant>,
     pub profile: String,
     pub cwd: Option<String>,
+    /// The Claude account it uses: that account's folder, "" = the normal one (accounts.rs).
+    pub account: String,
+    /// The chat you agreed to continue with `account`, though another account started it.
+    pub agreed: Option<String>,
+    /// The old chat Claude was started with here, until Claude itself says which chat it has
+    /// (about a second). So the same chat is not opened twice, or forgotten, in between, and
+    /// the tab keeps its name.
+    pub resumed: Option<Dormant>,
+    /// The chat is on its way to another account (accounts.rs).
+    pub hand_to: Option<crate::accounts::Switch>,
     pub osc_title: Option<String>,
     pub cols: usize,
     pub lines: usize,
@@ -347,6 +369,8 @@ pub struct Pane {
     pub selmem: crate::selmem::SelMem,
     /// Claude's chat area ends at this screen row (its input box starts there).
     pub chat_bottom: Option<usize>,
+    /// Files instead of a program (fileview.rs).
+    pub file: Option<Box<crate::fileview::FileView>>,
 }
 
 impl Pane {
@@ -362,6 +386,10 @@ impl Pane {
             dormant: None,
             profile: profile.to_string(),
             cwd,
+            account: String::new(),
+            agreed: None,
+            resumed: None,
+            hand_to: None,
             osc_title: None,
             cols: 80,
             lines: 24,
@@ -383,7 +411,19 @@ impl Pane {
             chat_info: None,
             selmem: Default::default(),
             chat_bottom: None,
+            file: None,
         }
+    }
+
+    /// The Claude chat of this pane: asleep, running, or just starting (then Claude has not
+    /// said its id yet, but Grace knows which chat it started).
+    pub fn chat_id(&self) -> Option<&str> {
+        let id = match (&self.dormant, &self.stats.claude) {
+            (Some(d), _) => d.claude_session.as_deref(),
+            (None, Some(c)) if !c.session_id.is_empty() => Some(c.session_id.as_str()),
+            _ => self.resumed.as_ref().and_then(|d| d.claude_session.as_deref()),
+        };
+        id.filter(|s| !s.is_empty())
     }
 
     pub fn claude_status(&self) -> Option<&str> {
@@ -392,6 +432,9 @@ impl Pane {
 
     /// Best name for the tab: Claude's chat name, then the program's title.
     pub fn display_title(&self) -> String {
+        if let Some(f) = &self.file {
+            return f.title();
+        }
         if let Some(d) = &self.dormant {
             if let Some(n) = &d.claude_name {
                 return n.clone();
@@ -402,7 +445,7 @@ impl Pane {
             let t = t.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '\\' && c != '/' && c != '.').trim();
             if t.to_ascii_lowercase().ends_with(".exe") {
                 // Shells put their own path in the title; the profile name reads better.
-                return self.profile.clone();
+                return self.resumed.as_ref().and_then(|d| d.claude_name.clone()).unwrap_or(self.profile.clone());
             }
             let generic = t.eq_ignore_ascii_case("claude code") || t.eq_ignore_ascii_case("claude");
             if !t.is_empty() && !(generic && self.stats.claude.as_ref().is_some_and(|c| !c.name.is_empty())) {
@@ -418,12 +461,9 @@ impl Pane {
     }
 }
 
-/// Does `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`) say `"tui": "fullscreen"`?
-fn claude_wants_fullscreen() -> bool {
-    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(|h| std::path::Path::new(&h).join(".claude")));
-    let Some(dir) = dir else { return false };
+/// Does the account's `settings.json` say `"tui": "fullscreen"`?
+fn claude_wants_fullscreen(account: &str) -> bool {
+    let dir = crate::accounts::dir_of(account);
     let Ok(text) = std::fs::read_to_string(dir.join("settings.json")) else { return false };
     serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v.get("tui")?.as_str().map(|t| t == "fullscreen")).unwrap_or(false)
 }

@@ -181,6 +181,10 @@ impl App {
     /// Keys while the viewer is open: all of them stay here.
     pub fn diff_key(&mut self, vk: u16) -> bool {
         use crate::input::*;
+        if vk == VK_RETURN {
+            self.open_from_diff();
+            return true;
+        }
         let Some(v) = &mut self.ui.diff else { return false };
         let page = v.page.max(1) as i64;
         match vk {
@@ -231,8 +235,7 @@ impl App {
         g.fill_a(Rect::new(0.0, 0.0, w, h), BAR, 0.6);
         let card = Rect::new((20.0 * s).round(), (self.bar_h() + 12.0 * s).round(), w - 40.0 * s, h - self.bar_h() - 32.0 * s);
         v.card = card;
-        g.round(card, 10.0 * s, CARD, 1.0);
-        g.outline(card, 10.0 * s, BORDER, 1.0);
+        g.float(card, 12.0 * s, CARD, BORDER);
         let pad = 14.0 * s;
 
         // Top line: what this is, and the keys.
@@ -241,7 +244,7 @@ impl App {
         let n = v.files.len();
         let title = format!("Changes in {repo} since the last commit · {n} file{}", if n == 1 { "" } else { "s" });
         g.text(&title, &g.ui_bold, Rect::new(card.x + pad, card.y, card.w / 2.0, head_h), TEXT);
-        let keys = "←→ file · ↑↓ wheel PgUp PgDn scroll · Esc close";
+        let keys = "←→ file · ↑↓ wheel PgUp PgDn scroll · Enter open file · Esc close";
         let kw = g.measure(keys, &g.ui_small);
         g.text(keys, &g.ui_small, Rect::new(card.right() - pad - kw, card.y, kw + 2.0, head_h), TEXT_DIM);
         g.fill(Rect::new(card.x, card.y + head_h, card.w, 1.0), BORDER);

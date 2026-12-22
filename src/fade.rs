@@ -43,6 +43,11 @@ impl HoverFade {
         self.since = now;
     }
 
+    /// Is the mouse over `key` now?
+    pub fn on(&self, key: u64) -> bool {
+        key == self.key
+    }
+
     /// How much of the highlight `key` shows now, 0..1.
     pub fn amount(&self, key: u64) -> f32 {
         if key == 0 {

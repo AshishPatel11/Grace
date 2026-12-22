@@ -25,7 +25,7 @@ use crate::win;
 
 /// The box grows with the text up to this many lines, then scrolls.
 pub const MAX_LINES: usize = 8;
-const MARGIN: f32 = 6.0;
+const MARGIN: f32 = 10.0;
 const PAD_X: f32 = 10.0;
 const PAD_Y: f32 = 7.0;
 

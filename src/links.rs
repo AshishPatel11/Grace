@@ -50,7 +50,7 @@ fn trim_end(s: &str) -> &str {
 }
 
 /// "C:\a\b.ts:42:7" -> ("C:\a\b.ts", 42, 7)
-fn split_line_col(s: &str) -> (String, Option<u32>, Option<u32>) {
+pub(crate) fn split_line_col(s: &str) -> (String, Option<u32>, Option<u32>) {
     let mut parts: Vec<&str> = s.rsplitn(3, ':').collect();
     parts.reverse();
     let num = |x: &str| x.parse::<u32>().ok();
@@ -63,23 +63,23 @@ fn split_line_col(s: &str) -> (String, Option<u32>, Option<u32>) {
     }
 }
 
+/// "file:///C:/a%20b.txt" -> "C:\a b.txt". Each %XX is one byte of UTF-8, not one letter:
+/// "%C3%A9" is é.
 fn file_url_to_path(u: &str) -> String {
-    let p = u.trim_start_matches("file:///").trim_start_matches("file://");
-    let mut out = String::new();
-    let b = p.as_bytes();
+    let b = u.trim_start_matches("file:///").trim_start_matches("file://").as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16));
+    let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&p[i + 1..i + 3], 16) {
-                out.push(v as char);
-                i += 3;
-                continue;
-            }
+        if let (b'%', Some(h), Some(l)) = (b[i], hex(i + 1), hex(i + 2)) {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
         }
-        out.push(b[i] as char);
-        i += 1;
     }
-    out.replace('/', "\\")
+    String::from_utf8_lossy(&out).replace('/', "\\")
 }
 
 /// Image file paths in one screen row that exist on disk (full paths, or paths relative
@@ -258,6 +258,18 @@ pub fn find_at<T>(term: &Term<T>, at: Point, cwd: Option<&str>) -> Option<Link> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_file_links() {
+        assert_eq!(file_url_to_path("file:///C:/a%20b/caf%C3%A9.txt"), "C:\\a b\\café.txt");
+        assert_eq!(file_url_to_path("file:///C:/%E6%97%A5%E6%9C%AC.md"), "C:\\日本.md");
+        // Broken ones must not crash Grace: a % before a letter of two bytes, at the end...
+        assert_eq!(file_url_to_path("file:///C:/%aé.txt"), "C:\\%aé.txt");
+        assert_eq!(file_url_to_path("file:///C:/100%"), "C:\\100%");
+        assert_eq!(file_url_to_path("file:///C:/a%4"), "C:\\a%4");
+        assert_eq!(file_url_to_path("file:///C:/%zz%é%+1"), "C:\\%zz%é%+1");
+        assert_eq!(file_url_to_path("file:///C:/%FF"), "C:\\\u{FFFD}");
+    }
 
     #[test]
     fn picks_the_right_app() {

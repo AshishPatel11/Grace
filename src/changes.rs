@@ -93,6 +93,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
         .arg("-C")
         .arg(root)
         .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0") // only look: never lock the repo while Claude commits
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: no console flashing up
         .output()
         .ok()?;

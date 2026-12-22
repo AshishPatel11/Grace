@@ -101,7 +101,7 @@ fn cell_colors(cell: &Cell, colors: &alacritty_terminal::term::color::Colors) ->
 
 /// Box-drawing and block characters we draw ourselves, so lines join perfectly
 /// between rows (fonts often leave a 1-pixel gap).
-fn is_box(c: char) -> bool {
+pub(crate) fn is_box(c: char) -> bool {
     matches!(c as u32, 0x2500..=0x2503 | 0x250C..=0x254B | 0x2550..=0x2570 | 0x2574..=0x2577 | 0x2580..=0x259F)
 }
 
@@ -149,7 +149,7 @@ fn arms(c: char) -> Option<[u8; 4]> {
     })
 }
 
-fn draw_box(g: &Gfx, c: char, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
+pub(crate) fn draw_box(g: &Gfx, c: char, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
     let th = g.line_th.max(1.0);
     let cx = (x + w / 2.0 - th / 2.0).round();
     let cy = (y + h / 2.0 - th / 2.0).round();
@@ -269,9 +269,8 @@ impl App {
         let t0 = std::time::Instant::now();
         self.layout_bar();
         self.gfx.begin(BAR);
-        let (w, h) = self.client();
-        let top = self.bar_h();
-        self.gfx.fill(Rect::new(0.0, top, w, h - top), BG);
+        let page = self.page_rect();
+        self.gfx.fill(page, BG);
 
         self.ui.jump.clear();
         self.ui.cards.clear();
@@ -285,7 +284,7 @@ impl App {
         for (id, r) in &panes {
             self.gfx.clip(*r);
             let pics = self.paint_pane(*id, *r, Some(*id) == focus);
-            if multi && Some(*id) != focus {
+            if multi && Some(*id) != focus && !self.is_file(*id) {
                 self.gfx.fill_a(*r, BG, 0.28);
             }
             // Thumbnails float over the pane's right edge, on empty space only.
@@ -307,7 +306,9 @@ impl App {
             }
         }
         self.paint_search();
+        self.gfx.card_edge(page, self.s(10.0), BAR, PAGE_EDGE);
         self.paint_bar();
+        self.paint_side();
         self.paint_caption();
         if self.hover_fade.busy() {
             unsafe {
@@ -315,9 +316,13 @@ impl App {
             }
         }
         self.paint_tooltip();
+        self.paint_file_tip();
         self.paint_preview();
         self.paint_diff();
         self.paint_finder();
+        self.paint_find_file();
+        self.paint_chrome_note();
+        self.paint_name_box();
         self.paint_link_menu();
         self.paint_toast();
         self.paint_modal();
@@ -335,6 +340,10 @@ impl App {
     /// Draws one pane. Returns what each screen row means for thumbnails (only for panes
     /// that show them).
     fn paint_pane(&mut self, id: u64, r: Rect, focused: bool) -> Option<crate::thumbs::ScreenPics> {
+        if self.is_file(id) {
+            self.paint_file(id, r, focused);
+            return None;
+        }
         let (ox, oy) = self.text_origin(r);
         let p = self.panes.get(&id)?;
         if let Some(d) = &p.dormant {
@@ -687,6 +696,11 @@ impl App {
 
     fn paint_card(&mut self, id: u64, r: Rect, d: &crate::pane::Dormant, cwd: &str, title: &str) {
         let g = &self.gfx;
+        if let Some(name) = self.switching_to(id) {
+            // Less than a second: its old Claude ends, then the chat opens again.
+            g.text(&format!("Switching to {name}…"), &g.ui_center, r, TEXT_DIM);
+            return;
+        }
         let w = self.s(420.0).min(r.w - self.s(40.0));
         let h = self.s(150.0);
         let cr = Rect::new(r.cx() - w / 2.0, r.cy() - h / 2.0, w, h);
@@ -703,34 +717,52 @@ impl App {
             Some(mb) => format!("Asleep. This freed {} of RAM.", fmt_bytes(mb * 1_048_576)),
             None => "Not started yet, so it uses no RAM.".to_string(),
         };
-        line(2.0, &note, &g.ui, TEXT_DIM);
+        let account = self.panes.get(&id).and_then(|p| self.account_note(&p.account)).unwrap_or_default();
+        line(2.0, &format!("{note}{account}"), &g.ui, TEXT_DIM);
         line(3.6, "Press Enter or click here to resume", &g.ui_bold, ACCENT);
         self.ui.cards.push((id, cr));
     }
 
     fn paint_search(&self) {
         let Some(s) = &self.ui.search else { return };
-        let Some((_, r)) = self.ui.panes.iter().find(|(id, _)| *id == s.pane) else { return };
+        let Some((_, pane)) = self.ui.panes.iter().find(|(id, _)| *id == s.pane) else { return };
+        let file = self.file_find_box(s);
+        let r = file.as_ref().map_or(pane, |f| &f.0);
         let g = &self.gfx;
         let w = self.s(330.0).min(r.w - self.s(20.0));
-        let br = Rect::new(r.right() - w - self.s(14.0), r.y + self.s(8.0), w, self.s(32.0));
-        g.round(br, self.s(8.0), CARD, 0.98);
-        g.outline(br, self.s(8.0), if s.found == Some(false) { RED } else { ACCENT }, 1.0);
-        let q = format!("Find: {}▏", s.query);
-        g.text(&q, &g.ui, Rect::new(br.x + self.s(12.0), br.y, br.w - self.s(140.0), br.h), TEXT);
+        if w < self.s(60.0) {
+            return;
+        }
+        // In a very low pane it goes over the header, not out of the window.
+        let y = (r.y + self.s(8.0)).min(pane.bottom() - self.s(38.0)).max(pane.y + self.s(3.0));
+        let br = Rect::new(r.right() - w - self.s(14.0), y, w, self.s(32.0));
+        // Red only says one thing here: nothing was found.
+        let none = s.found == Some(false);
+        g.float(br, self.s(8.0), CARD, if none { RED } else { RULE });
+        let (label, q) = file.as_ref().map_or(("Find", s.query.as_str()), |f| (f.1, f.2.as_str()));
         let hint = match s.found {
+            _ if file.is_some() => file.as_ref().map_or("", |f| &f.3),
             Some(false) => "no match",
             _ => "Enter older · Shift+Enter newer",
         };
-        g.text(hint, &g.ui_small, Rect::new(br.right() - self.s(132.0), br.y, self.s(126.0), br.h), TEXT_DIM);
+        let q = format!("{q}▏");
+        let lw = g.measure(label, &g.ui).ceil();
+        let x = br.x + self.s(12.0) + lw + self.s(8.0);
+        let mut hw = g.measure(hint, &g.ui_small).ceil() + self.s(6.0);
+        if file.is_none() && !none && x + g.measure(&q, &g.ui) > br.right() - hw - self.s(12.0) {
+            hw = 0.0; // your words need the room of the keys' names
+        }
+        g.text(label, &g.ui, Rect::new(br.x + self.s(12.0), br.y, lw + 2.0, br.h), TEXT_DIM);
+        g.text(&q, &g.ui, Rect::new(x, br.y, (br.right() - hw - self.s(12.0) - x).max(0.0), br.h), TEXT);
+        if hw > 0.0 {
+            g.text(hint, &g.ui_small, Rect::new(br.right() - hw - self.s(6.0), br.y, hw, br.h), if none { RED } else { TEXT_DIM });
+        }
     }
 
     fn paint_bar(&self) {
         let g = &self.gfx;
         let (mx, my) = self.ui.mouse;
         let s = g.scale;
-        let (w, _) = self.client();
-        let bar_bottom = self.bar_h();
         // A tab just closed: the others slide into place (and keep drawing until done).
         let slide = self.ui.tab_slide.as_ref().map(|sl| (sl.progress(), sl.gone));
         if slide.is_some_and(|(p, _)| p < 1.0) {
@@ -740,25 +772,21 @@ impl App {
         }
         // The closed tab fades out where it was.
         if let Some((p, gone)) = slide.filter(|(p, _)| *p < 1.0) {
-            let r = Rect::new(gone.x, gone.y, gone.w * (1.0 - p), gone.h - 4.0 * s);
+            let r = Rect::new(gone.x, gone.y, gone.w * (1.0 - p), gone.h);
             if r.w > 2.0 {
                 g.round(r, 8.0 * s, TAB_HOVER, 1.0 - p);
             }
-        }
-        // A thin line along the bottom of the strip; the active tab opens into the page.
-        let act = self.tab_draw_rect(self.active);
-        match act {
-            Some(a) => {
-                g.fill(Rect::new(0.0, bar_bottom - 1.0, a.x.max(0.0), 1.0), TAB_EDGE);
-                g.fill(Rect::new(a.right(), bar_bottom - 1.0, (w - a.right()).max(0.0), 1.0), TAB_EDGE);
-            }
-            None => g.fill(Rect::new(0.0, bar_bottom - 1.0, w, 1.0), TAB_EDGE),
         }
         let closing = match self.ui.drag {
             Drag::TabClose { tab, .. } => Some(tab),
             _ => None,
         };
+        // Tabs of more than one project next to each other: each says which one it is in.
+        let tiles = self.side_w() <= 0.0 && self.open_projects().len() > 1;
         for (i, hit) in self.ui.tabs.iter().enumerate() {
+            if hit.rect.w <= 0.0 {
+                continue; // another project's tab: only in the sidebar
+            }
             let dx = self.tab_dx(i);
             let shift = |r: Rect| Rect::new(r.x + dx, r.y, r.w, r.h);
             let hit = crate::app::TabHit { rect: shift(hit.rect), close: shift(hit.close), badge: shift(hit.badge) };
@@ -766,52 +794,37 @@ impl App {
             let active = i == self.active;
             let fade = self.hover_fade.amount(self.tabs[i].id | 2 << 40);
             let hover = fade > 0.0;
+            let under = if active { TAB_ON } else { BAR.mix(TAB_HOVER, fade) };
             if active {
-                // The page colour, a lighter edge on top and sides, and an accent line on top.
-                g.round(r, 8.0 * s, BG, 1.0);
-                g.fill(Rect::new(r.x, r.y + r.h / 2.0, r.w, r.h / 2.0 + 1.0), BG);
-                g.clip(Rect::new(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h));
-                g.outline(Rect::new(r.x + 0.5, r.y + 0.5, r.w - 1.0, r.h + 12.0 * s), 8.0 * s, TAB_EDGE, 1.0);
-                g.unclip();
-                g.round(Rect::new(r.x + 10.0 * s, r.y + 1.0, r.w - 20.0 * s, (2.5 * s).max(2.0)), 1.5 * s, ACCENT, 1.0);
+                g.round(r, 8.0 * s, TAB_ON, 1.0);
             } else if hover {
-                g.round(Rect::new(r.x + 2.0 * s, r.y + 3.0 * s, r.w - 4.0 * s, r.h - 8.0 * s), 7.0 * s, TAB_HOVER, fade);
+                g.round(r, 8.0 * s, TAB_HOVER, fade);
             }
-            if !active && fade < 1.0 && i + 1 != self.active && i + 1 < self.tabs.len() {
-                g.fill(Rect::new(r.right() + 1.0 * s, r.y + 10.0 * s, 1.0, r.h - 24.0 * s), BORDER);
+            // A short line between two resting tabs.
+            let next = self.ui.tabs.get(i + 1).filter(|t| t.rect.w > 0.0).map(|_| self.hover_fade.amount(self.tabs[i + 1].id | 2 << 40));
+            if let Some(f) = next.filter(|_| !active && i + 1 != self.active) {
+                g.fill_a(Rect::new((r.right() + 1.5 * s).round(), r.cy() - 6.0 * s, 1.0, 12.0 * s), TAB_EDGE, 1.0 - fade.max(f));
             }
 
             // Status dot.
-            let status = self.tab_status(i);
             let alert = self.tabs[i].alert;
-            let dot = match (alert, status) {
-                (Alert::Asking, _) | (_, "asking") => Some(RED),
-                (Alert::Done, _) => Some(GREEN),
-                (_, "busy") => Some(AMBER),
-                (_, "idle") => Some(GREEN.mix(BG, 0.35)),
-                (_, "sleeping") => Some(BLUE.mix(BG, 0.2)),
-                _ => None,
-            };
-            let cy = r.y + (r.h - if active { 0.0 } else { 4.0 * s }) / 2.0;
-            let mut tx = r.x + 12.0 * s;
-            if let Some(c) = dot {
-                if alert != Alert::None {
-                    g.circle(tx + 4.0 * s, cy, 7.0 * s, c.mix(BAR, 0.65));
-                }
-                if status == "sleeping" {
-                    g.circle(tx + 4.0 * s, cy, 4.0 * s, c);
-                    g.circle(tx + 4.0 * s, cy, 2.4 * s, if active { BG } else { BAR });
-                } else {
-                    g.circle(tx + 4.0 * s, cy, 4.0 * s, c);
-                }
-                tx += 16.0 * s;
+            let cy = r.cy();
+            let mut tx = r.x + 11.0 * s;
+            if tiles {
+                let ts = (18.0 * s).round();
+                self.paint_tile(&self.tabs[i].group, Rect::new((tx - 5.0 * s).round(), (cy - ts / 2.0).round(), ts, ts), 1.0);
+                tx += 21.0 * s;
             }
+            self.paint_mark(self.tab_mark(i), tx + 6.0 * s, cy, 1.0);
+            tx += 20.0 * s;
 
             // RAM badge.
             let mem = self.tab_mem(i);
             let warn = self.cfg.ram_warn_mb * 1_048_576;
-            let mut text_end = hit.close.x - 4.0 * s;
-            if mem > 0 {
+            // The × only takes room while it shows.
+            let shows_close = hit.close.w > 0.0 && (active || hover);
+            let mut text_end = if shows_close || hit.badge.w > 0.0 { hit.close.x - 4.0 * s } else { r.right() - 9.0 * s };
+            if mem > 0 && hit.badge.w > 0.0 {
                 let label = fmt_bytes(mem).replace(" GB", "G").replace(" MB", "M");
                 let refresh = self.refresh_hint(i);
                 let (fg, bg) = if mem >= warn * 2 {
@@ -837,6 +850,9 @@ impl App {
                 }
                 text_end = b.x - 4.0 * s;
             }
+            // Its account. With the sidebar open that says it already: only next to a whole title.
+            let keep = if self.side_w() > 0.0 { f32::MAX } else { 90.0 * s };
+            text_end -= self.paint_account(i, tx, text_end, cy, keep, under, 1.0);
 
             let title = self.tab_title(i);
             let mut tx = tx;
@@ -845,29 +861,29 @@ impl App {
                 g.text(crate::linkmenu::I_ZOOM, &g.icons_small, Rect::new(tx, cy - 6.0 * s, 12.0 * s, 12.0 * s), TEXT_DIM);
                 tx += 16.0 * s;
             }
-            let title_r = Rect::new(tx, r.y, (text_end - tx).max(10.0), r.h - if active { 0.0 } else { 4.0 * s });
-            if let Some((ri, text)) = &self.ui.rename {
-                if *ri == i {
-                    let er = Rect::new(tx - 4.0 * s, cy - 11.0 * s, (hit.close.right() - tx).max(40.0), 22.0 * s);
-                    g.round(er, 5.0 * s, BAR, 1.0);
-                    g.outline(er, 5.0 * s, ACCENT, 1.0);
-                    g.text(&format!("{text}▏"), &g.ui, Rect::new(er.x + 6.0 * s, er.y, er.w - 8.0 * s, er.h), TEXT);
+            let title_r = Rect::new(tx, r.y, (text_end - tx).max(10.0), r.h);
+            if let Some((crate::app::Rename::Tab(id), text)) = &self.ui.rename {
+                if *id == self.tabs[i].id {
+                    self.paint_rename(text, Rect::new(tx - 4.0 * s, cy - 11.0 * s, (hit.close.right() - tx).max(40.0), 22.0 * s));
                     continue;
                 }
             }
             let tc = if active { HEAD_TEXT } else { TEXT_DIM.mix(TEXT, 0.5 * fade) };
-            g.text(&title, if active || alert != Alert::None { &g.ui_bold } else { &g.ui }, title_r, tc);
+            // Two letters say nothing: a very narrow tab shows its tile and dot only.
+            if text_end - tx >= 24.0 * s {
+                g.text(&title, if active || alert != Alert::None { &g.ui_bold } else { &g.ui }, title_r, tc);
+            }
 
-            if active || hover {
+            if shows_close {
                 let c = hit.close;
                 let c = Rect::new(c.x, cy - c.h / 2.0, c.w, c.h);
                 if closing == Some(self.tabs[i].id) {
-                    g.round(c, 4.0 * s, RED, 0.35);
+                    g.round(c, 5.0 * s, RED, 0.35);
                 } else if c.contains(mx, my) {
-                    g.round(c, 4.0 * s, BORDER, 1.0);
+                    g.round(c, 5.0 * s, TEXT, 0.1);
                 }
                 let k = 4.0 * s;
-                let col = if c.contains(mx, my) { TEXT } else if active { TEXT_DIM } else { BAR.mix(TEXT_DIM, fade) };
+                let col = if c.contains(mx, my) { TEXT } else if active { TEXT_DIM } else { under.mix(TEXT_DIM, fade) };
                 g.line(c.cx() - k, c.cy() - k, c.cx() + k, c.cy() + k, 1.3 * s, col);
                 g.line(c.cx() + k, c.cy() - k, c.cx() - k, c.cy() + k, 1.3 * s, col);
             }
@@ -879,9 +895,9 @@ impl App {
         for (r, plus) in [(moved(self.ui.plus), true), (moved(self.ui.menu), false)] {
             let fade = self.hover_fade.amount(if plus { 3 << 40 } else { 4 << 40 });
             if fade > 0.0 {
-                g.round(r, 6.0 * s, TAB_HOVER, fade);
+                g.round(r, 8.0 * s, TAB_HOVER, fade);
             }
-            let (cx, cy) = (r.cx(), r.cy() - 2.0 * s);
+            let (cx, cy) = (r.cx(), r.cy());
             if plus {
                 let k = 6.0 * s;
                 g.line(cx - k, cy, cx + k, cy, 1.5 * s, TEXT_DIM);
@@ -894,13 +910,13 @@ impl App {
         }
 
         // System RAM meter on the right.
-        if self.sys.total > 0 {
+        if self.sys.total > 0 && self.ui.sys.w > 0.0 {
             let r = self.ui.sys;
             let used = self.sys.total - self.sys.avail;
             let frac = used as f32 / self.sys.total as f32;
             let c = if frac >= 0.9 { RED } else if frac >= 0.78 { AMBER } else { GREEN };
             let label = format!("RAM {:.1}/{:.1} GB", used as f64 / 1.073_741_824e9, self.sys.total as f64 / 1.073_741_824e9);
-            let cy = r.y + (r.h - 4.0 * s) / 2.0;
+            let cy = r.cy();
             g.text(&label, &g.ui_small, Rect::new(r.x, cy - 10.0 * s, r.w, 14.0 * s), TEXT_DIM);
             let bar = Rect::new(r.x, cy + 6.0 * s, r.w - 6.0 * s, 3.0 * s);
             g.round(bar, 1.5 * s, BORDER, 1.0);
@@ -912,11 +928,13 @@ impl App {
         let Some((text, _)) = &self.toast else { return };
         let g = &self.gfx;
         let s = g.scale;
-        let (w, h) = self.client();
-        let tw = (g.measure(text, &g.ui) + 40.0 * s).min(w - 40.0 * s);
-        let r = Rect::new((w - tw) / 2.0, h - 64.0 * s, tw, 36.0 * s);
-        g.round(r, r.h / 2.0, CARD, 0.98);
-        g.outline(r, r.h / 2.0, ACCENT.mix(BORDER, 0.5), 1.0);
+        // In the middle of the page, above the toolbar and the typing box.
+        let page = self.page_rect();
+        let tw = (g.measure(text, &g.ui) + 36.0 * s).min(page.w - 24.0 * s);
+        let floor = self.ui.tools.iter().map(|t| t.rect.y).chain(self.ui.boxes.iter().map(|b| b.rect.y)).fold(page.bottom(), f32::min);
+        let y = (floor - 46.0 * s).max(page.y + 12.0 * s);
+        let r = Rect::new((page.cx() - tw / 2.0).round(), y.round(), tw, 34.0 * s);
+        g.float(r, r.h / 2.0, TAB_ON, RULE);
         g.text(text, &g.ui_center, r, TEXT);
     }
 
@@ -934,7 +952,11 @@ impl App {
             lines.push(format!("Programs in your tabs: {}", fmt_bytes(tabs)));
             lines.push(format!("Grace itself: {}", fmt_bytes(self.sys.self_mem)));
         } else if let Some(i) = self.ui.tabs.iter().position(|t| t.badge.contains(mx, my) || t.rect.contains(mx, my)) {
-            if !self.ui.tabs[i].badge.inset(-4.0).contains(mx, my) {
+            if self.ui.tabs[i].badge.w <= 0.0 {
+                // No room for the whole title in the tab: say it here.
+                lines.push(self.tab_title(i));
+                lines.push(format!("{}  ·  {}", self.project_label(&self.tabs[i].group), fmt_bytes(self.tab_mem(i))));
+            } else if !self.ui.tabs[i].badge.inset(-4.0).contains(mx, my) {
                 return;
             }
             for id in self.tabs[i].root.leaves() {
@@ -943,6 +965,9 @@ impl App {
                         lines.push(format!("{name}  {}", fmt_bytes(*b)));
                     }
                 }
+            }
+            if let Some(name) = self.tab_account(i) {
+                lines.push(format!("Account: {name}"));
             }
             if self.refresh_hint(i) {
                 lines.push(format!(
@@ -958,13 +983,13 @@ impl App {
         }
         let g = &self.gfx;
         let s = g.scale;
-        let w = lines.iter().map(|l| g.measure(l, &g.ui)).fold(0.0, f32::max) + 24.0 * s;
-        let h = lines.len() as f32 * 20.0 * s + 14.0 * s;
         let (cw, _) = self.client();
-        let x = (mx - w / 2.0).clamp(6.0, cw - w - 6.0);
+        // Never wider than the window: a long line ends in "…".
+        let w = (lines.iter().map(|l| g.measure(l, &g.ui)).fold(0.0, f32::max) + 24.0 * s).min((cw - 12.0).max(0.0));
+        let h = lines.len() as f32 * 20.0 * s + 14.0 * s;
+        let x = (mx - w / 2.0).min(cw - w - 6.0).max(6.0);
         let r = Rect::new(x, self.bar_h() + 4.0 * s, w, h);
-        g.round(r, 8.0 * s, CARD, 0.98);
-        g.outline(r, 8.0 * s, BORDER, 1.0);
+        g.float(r, 8.0 * s, CARD, BORDER);
         for (k, l) in lines.iter().enumerate() {
             g.text(l, &g.ui, Rect::new(r.x + 12.0 * s, r.y + 7.0 * s + k as f32 * 20.0 * s, w - 20.0 * s, 20.0 * s), TEXT);
         }

@@ -50,6 +50,10 @@ impl App {
     /// A pick from the submenu: paste pane `id`'s selection into that Claude tab.
     pub fn ask_menu_pick(&mut self, id: u64, cmd: u32) {
         let Some(target) = cmd.checked_sub(ASK_BASE).and_then(|i| self.ui.ask_targets.get(i as usize).copied()) else { return };
+        if self.is_file(id) {
+            // A file: its path and lines go with the text (or only the path).
+            return self.ask_about_file(id, Some(target));
+        }
         let Some(text) = self.selection_text(id) else {
             self.show_toast("Select some text first.".into());
             return;

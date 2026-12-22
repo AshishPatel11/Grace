@@ -669,7 +669,16 @@ impl App {
             self.stop_voice();
             return;
         }
-        let Some(id) = self.focused_id() else { return };
+        let Some(mut id) = self.focused_id() else { return };
+        if self.is_file(id) {
+            // A file cannot take words: they go to the chat next to it. You go there too, so
+            // you see that the mic is on.
+            id = self.title_pane(&self.tabs[self.active]);
+            if !self.panes.get(&id).is_some_and(|p| p.live.is_some()) {
+                return self.show_toast("The mic writes into a chat. There is no open chat next to this file.".into());
+            }
+            self.focus_pane(id);
+        }
         let mode = Mode::parse(&self.cfg.voice_engine);
         if mode == Mode::WinH {
             press_win_h();

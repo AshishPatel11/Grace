@@ -120,7 +120,25 @@ about once a second just to show the git branch. Grace only draws when something
   - Drag above the chat, or below it onto the input box, and Claude keeps scrolling while you
     select (farther = faster), so you can select more than one screen. Copy gets every
     selected line, also the ones that scrolled off.
-- **Tabs and split panes.** Drag tabs to reorder. Drag the line between panes to resize.
+- **Projects.** Tabs group by project on their own: the git repo their folder is in (a worktree
+  counts as its main repo), or the folder itself. Tabs in your home folder go to "Other".
+  - The **sidebar** has a card for every project, with its tabs. The card of the project you are
+    in is bigger and says in words what each tab does ("Working for 2 min", "Waiting for your
+    answer"). A project's colour is a soft light from its icon, never a filled block. A folded
+    card still shows one small icon for each tab.
+  - The strip on top shows only the project you are in. Ctrl+Shift+B (or the button at the top
+    left) hides the sidebar; then the strip shows all tabs, each with its project's icon. Drag
+    the space between the sidebar and the page to resize it.
+  - **"1 needs you"** (or Ctrl+Shift+A) jumps to the next chat that waits for you. So does the
+    **Answer** button on its row.
+  - Ctrl+Shift+1..9 goes to that project, on the tab you left it at. Ctrl+1..9 picks a tab in
+    the strip. New tabs open in the project you are in.
+  - Click a project to fold it, drag it to move it, + starts a Claude chat there. Right-click:
+    rename, colour, sleep all its tabs, close all its tabs.
+  - Right-click a tab > Move to project puts it somewhere else. Double-click renames it.
+  - Names, colours and order are in `%APPDATA%\Grace\projects.json` (`src/projects.rs`,
+    `src/sidebar.rs`).
+- **Tabs and split panes.** Drag tabs to reorder (inside their project). Drag the line between panes to resize.
   - **Split with an existing tab:** right-click a tab (or inside a pane) > Split right with tab ▸ /
     Split down with tab ▸ > pick the tab. That tab's panes move in next to it. Nothing restarts:
     Claude keeps working and the chat is not touched.
@@ -138,8 +156,9 @@ about once a second just to show the git branch. Grace only draws when something
 - **Sleep a tab** (right-click the tab > Sleep tab). This stops Claude and frees all its RAM.
   The chat is kept. Press Enter in that tab to resume it (`claude --resume` runs for you).
   This is the real fix for long chats: a 3-day-old chat can use 1.5 GB, and sleeping it gives that back.
-- **Status dot** on each tab: amber = Claude working, red = Claude asks you something,
-  green = idle, blue ring = asleep. It reads the small status files Claude Code already writes,
+- **A small icon** on each tab says what it does: part of an amber ring = Claude works, red with
+  "!" = Claude asks you something, green check = done and you have not looked yet, grey ring =
+  idle, moon = asleep, `>_` = a terminal, a page = a file. It reads the small status files Claude Code already writes,
   so it costs nothing.
 - **Alerts.** When Claude finishes or needs you in a tab you are not looking at, the taskbar
   flashes and Windows shows a popup. Click the popup to jump to that tab.
@@ -155,8 +174,9 @@ about once a second just to show the git branch. Grace only draws when something
 - **Hover fades.** Tabs, the window buttons, + and the toolbar buttons fade their highlight in
   and out (0.16 s) instead of snapping (`src/fade.rs`). Measured: 0.39 ms per frame on average
   while hovering, and nothing extra drawn while idle.
-- **Tabs.** The open tab is joined to the page below it, with a light edge and an orange line on
-  top; the others are plain until you point at them.
+- **Tabs.** The page is a card with round corners on a darker base. The open tab is a filled
+  shape, the same as its row in the sidebar; the others are plain until you point at them. When
+  room gets short a tab drops its RAM number first, then its ×, then its title.
   - A tab closes when you **let go** of the button (on its ×, or the middle button anywhere on
     it), and only if the mouse is still on that tab. Before, a middle click closed a tab on the
     press and the next tab (which had slid under the mouse) on the release.
@@ -164,6 +184,36 @@ about once a second just to show the git branch. Grace only draws when something
     cannot close the next tab too. The other tabs slide into place (0.18 s) instead of jumping.
 - **Saved tabs.** Closing Grace saves your tabs. Next start, they come back **asleep**
   (0 MB) and wait for Enter, so starting Grace never loads 5 big chats at once.
+- **Several Claude accounts at once.** The ⌄ next to + > Accounts > Add account… Give it a name,
+  then sign in once, in Claude's own login screen. After that:
+  - Right-click a project > Default account: new chats there use that account. Or pick one just
+    for this chat: New chat with account.
+  - **Move a chat:** right-click its tab > Continue with account. Grace asks first, waits until
+    Claude is done, and starts the same chat again with the other account. The first message then
+    reads the whole chat again, so it uses more of the limit.
+  - Every account sees all chats, skills, agents and commands. Hooks, plugins, the status line
+    and keys are not copied to an extra account.
+  - Grace never opens or copies your logins, and never changes the account by itself.
+    (`src/accounts.rs`)
+- **Claude in Chrome with several accounts.** The extension can be signed in to one account per
+  Chrome profile. So give each account its own Chrome profile (Accounts > the account > Chrome
+  profile) and keep them all open. "How to set up Chrome…" shows the steps. (`src/chrome.rs`)
+- **Ctrl+P opens any file of the project.** Type a part of the name. With nothing typed you see
+  the files that changed since the last commit. `app.rs:120` goes to that line, a pasted full
+  path opens any file on the PC, Ctrl+Enter puts the file in the chat as an @mention.
+  (`src/filefind.rs`)
+- **Open files inside Grace.** Ctrl+click a path in the chat (or `grace.exe src\app.rs:42`, or
+  Enter in the Changes viewer): the file opens next to the chat, at the line. Code has colours,
+  Markdown is wrapped, pictures are shown. One pane holds several files, each a small tab.
+  - **It keeps up with Claude.** When Claude changes the file, the new text comes in within about a
+    second, the new lines glow for a moment, and the text you were reading stays where it was. Bars
+    next to the line numbers show what changed since the last commit (green new, blue changed, red
+    removed). Click `+12 −3` at the bottom, or press Alt+↓, to go from change to change.
+  - **Ctrl+L asks Claude about it.** The selected lines (or the file's name) go into the chat next
+    to it. You type the question; nothing is sent before you press Enter.
+  - It only shows files. The button at the top right opens the file in your editor.
+  - Files up to 20 MB. The files are saved with the tab. (`src/fileview.rs`, `src/filetext.rs`,
+    `src/syntax.rs`)
 - **Clickable paths and links.** Moving the mouse over a URL, a file path (`C:\x\report.pdf`,
   `src\app.rs:42`) or a link in Claude's chat gives it a soft blue highlight and underline.
   - **Click** opens Grace's own dropdown at the mouse: the link on top (icon, name, folder or
@@ -171,16 +221,16 @@ about once a second just to show the git branch. Grace only draws when something
     "Open in VS Code" / "Open with <app>" when both make sense), each with an icon. Mouse or
     ↑↓ + Enter; Esc, a click outside or the wheel closes it. Dragging from a link still selects
     text. (`src/linkmenu.rs`)
-  - **Ctrl+click** opens it straight away.
-  - Each kind of file opens in its own app: PDF, video, pictures, Office files in the app
-    Windows uses for them; folders in File Explorer; code and text files (and any path with a
-    `:line`) in VS Code at that line (setting `editor`). Code files never go to Windows' app
-    for them, because Windows thinks `.ts` is a video.
+  - **Ctrl+click** opens it straight away: code, text and pictures inside Grace (setting
+    `open_files_in = "editor"` sends code to your editor instead).
+  - The rest opens in its own app: PDF, video, Office files in the app Windows uses for them;
+    folders in File Explorer. "Open in VS Code" (setting `editor`) goes to the line. Code files
+    never go to Windows' app for them, because Windows thinks `.ts` is a video.
 - **Kill on close.** Closing a tab or pane stops everything started in it (Claude, node, servers).
   Nothing is left running in the background.
 - **Paste.** Ctrl+V pastes text. If the clipboard holds only a picture, Ctrl+V sends Alt+V, so
   Claude pastes the picture. A multi-line paste into a plain shell asks first (each line would run).
-- **Drop files** on the window to paste their paths.
+- **Drop files** on the window to paste their paths. Dropped on a file pane, they open there.
 - **Find** in the output: Ctrl+Shift+F.
 - **Screenshots from ClaudeSnap** go straight into a tab (see below).
 
@@ -190,6 +240,7 @@ about once a second just to show the git branch. Grace only draws when something
 |---|---|
 | Ctrl+Shift+T | New tab (default profile = Claude) |
 | Ctrl+Shift+O | Open Claude in another folder (new tab) |
+| Ctrl+P | Open a file of this project |
 | Ctrl+Shift+P | Find an old chat (any project) |
 | Ctrl+Shift+I | Open / close Rich input for this tab |
 | Ctrl+Shift+M | Mic: start / stop listening (Esc also stops) |
@@ -208,6 +259,11 @@ about once a second just to show the git branch. Grace only draws when something
 | Ctrl+V, Ctrl+Shift+V, Shift+Insert | Paste |
 | Ctrl+Shift+F | Find (Enter = older match, Shift+Enter = newer, Esc = close) |
 | Shift+PgUp / PgDn, Ctrl+Shift+Home / End | Scroll |
+| In a file: Ctrl+F, Ctrl+G | Find (Enter = next, Shift+Enter = before), go to a line |
+| In a file: Ctrl+L | Put the selected lines into the chat |
+| In a file: Alt+↓ / Alt+↑ | Next / previous change since the last commit |
+| In a file: Ctrl+PgDn / PgUp, Ctrl+W | Next / previous file, close it |
+| In a file: Alt+Z, Esc | Wrap long lines, back to the chat |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Font bigger / smaller / reset |
 | Ctrl+, | Open the settings file |
 | Middle-click a tab | Close it |
@@ -253,7 +309,7 @@ right-click a tab > Reload settings.
 - `default_profile`, `profiles`: what new tabs run, and in which folder.
 - `claude_command`: used to resume chats (`--resume <id>` is added).
 - `fallback_shell`: when a Claude-only tab's chat ends, this shell starts in the same folder.
-- `ram_warn_mb` (default 1024), `editor` (default `code`), `copy_on_select`, `cursor_blink`,
+- `ram_warn_mb` (default 1024), `editor` (default `code`), `open_files_in` (`grace` or `editor`), `copy_on_select`, `cursor_blink`,
   `confirm_multiline_paste`, `restore_tabs`, `notify_popup`.
 - `cursor_blink` (default true): the cursor blinks at Windows' speed (Settings > Accessibility >
   Text cursor) with soft fades. It stays solid while you type or while it moves, and stops blinking
@@ -314,6 +370,7 @@ or holding a key cannot break it. ClaudeSnap must be rebuilt and restarted to ge
 - `{"cmd":"new_tab","profile":"PowerShell","cwd":"C:\\"}`, `{"cmd":"new_tab","resume":"<chat id>"}`
 - `{"cmd":"focus","tab":2}`, `{"cmd":"split","tab":2,"vertical":true}`,
   `{"cmd":"sleep","tab":2}`, `{"cmd":"resume","tab":2}`, `{"cmd":"refresh","tab":2}`, `{"cmd":"close_tab","tab":2}`
+- `{"cmd":"open_file","path":"C:\\x\\app.rs","line":42}` shows a file; `{"cmd":"file"}` tells what it shows
 - `{"cmd":"import"}`, `{"cmd":"zoom"}`, `{"cmd":"selection"}`, `{"cmd":"scroll","to":"top"}`
 - `{"cmd":"join","tab":3,"into":1,"vertical":true}` - tab 3 moves next to tab 1's focused pane
   (`vertical: false` = below). `{"cmd":"detach","tab":1}` - tab 1's focused pane gets its own tab.

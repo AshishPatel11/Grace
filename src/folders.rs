@@ -116,6 +116,8 @@ impl App {
             items.push((0, String::new()));
             items.push((2, "Show this folder in Explorer".into()));
             items.push((3, "Copy this folder's path".into()));
+            items.push((0, String::new()));
+            items.push((4, "Open a file…\tCtrl+P".into()));
         }
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Folder(id) });
     }
@@ -146,6 +148,10 @@ impl App {
                     crate::win::set_clipboard_text(self.hwnd, &d);
                     self.show_toast("Folder path copied.".into());
                 }
+            }
+            4 => {
+                self.focus_pane(id);
+                self.open_find_file();
             }
             c if c >= 200 => {
                 if let Some(d) = self.recent_from_menu(c) {

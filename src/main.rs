@@ -3,10 +3,12 @@
 //! Grace Hopper, who found the first computer bug. It was called PulseTerm before.)
 #![windows_subsystem = "windows"]
 
+mod accounts;
 mod app;
 mod ask;
 mod changes;
 mod chat;
+mod chrome;
 mod selmem;
 mod compose;
 mod composebox;
@@ -15,6 +17,9 @@ mod fade;
 mod titlebar;
 mod linkmenu;
 mod diffview;
+mod filefind;
+mod filetext;
+mod fileview;
 mod finder;
 mod folders;
 mod gfx;
@@ -27,7 +32,10 @@ mod pane;
 mod predict;
 mod preview;
 mod procmon;
+mod projects;
 mod render;
+mod sidebar;
+mod syntax;
 mod theme;
 mod thumbs;
 mod blink;
@@ -373,6 +381,12 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> 
             with_app(|a| a.on_wheel(p.x as f32, p.y as f32, delta));
             Some(0)
         }
+        // Two fingers sideways on a touchpad: long lines of a file.
+        WM_MOUSEHWHEEL => {
+            let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16;
+            with_app(|a| a.file_slide(delta));
+            Some(0)
+        }
         WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => {
             let c = with_app(|a| a.cursor_for(a.ui.mouse.0, a.ui.mouse.1)).unwrap_or(0);
             let id = match c {
@@ -566,14 +580,21 @@ fn main() {
     // `grace --resume <chat id>` opens a tab that continues that Claude chat.
     let resume = args.iter().position(|a| a == "--resume").and_then(|i| args.get(i + 1)).cloned();
 
+    // `grace src\app.rs:120` shows that file (fileview.rs).
+    let file = args[1..].iter().filter(|a| resume.is_none() && !a.starts_with("--")).find_map(|a| fileview::file_arg(a));
+
     // Only one window: a second launch opens a new tab in the first one.
     let here = std::env::current_dir().ok().map(|d| d.to_string_lossy().to_string());
     if let Some(h) = unsafe { FindWindowW(class(), PCWSTR::null()) }.ok() {
-        let req = match &resume {
-            Some(id) => serde_json::json!({"cmd": "new_tab", "resume": id, "cwd": here}).to_string(),
-            None => serde_json::json!({"cmd": "new_tab", "cwd": here}).to_string(),
+        let req = match (&resume, &file) {
+            (Some(id), _) => serde_json::json!({"cmd": "new_tab", "resume": id, "cwd": here}).to_string(),
+            (_, Some((path, line))) => serde_json::json!({"cmd": "open_file", "path": path, "line": line}).to_string(),
+            _ => serde_json::json!({"cmd": "new_tab", "cwd": here}).to_string(),
         };
         if ipc::send(&req).is_some() {
+            if dev() {
+                return; // the test copy never comes to the front
+            }
             unsafe {
                 if IsIconic(h).as_bool() {
                     let _ = ShowWindow(h, SW_RESTORE);
@@ -665,6 +686,9 @@ fn main() {
                     a.resume_chat(id, here.clone());
                 }
                 None => a.restore_or_new(true),
+            }
+            if let Some((path, line)) = &file {
+                a.open_file(path, *line);
             }
             // First start on this PC: download the mic's speech model in the background.
             a.voice_startup();

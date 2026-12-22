@@ -128,8 +128,7 @@ impl App {
             y = (my - 12.0 * s - bh).max(self.bar_h() + 4.0);
         }
         let card = Rect::new(x.round(), y.round(), bw.round(), bh.round());
-        g.round(card, 8.0 * s, CARD, 0.99);
-        g.outline(card, 8.0 * s, BORDER, 1.0);
+        g.float(card, 10.0 * s, CARD, BORDER);
         if let Some((bmp, _, _)) = &pic {
             let img = Rect::new(card.x + ((card.w - pw) / 2.0).round(), card.y + pad, pw, ph);
             g.draw_picture(bmp, img);

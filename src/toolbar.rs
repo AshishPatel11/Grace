@@ -51,7 +51,7 @@ fn port_label(p: u16) -> String {
 impl App {
     /// Should this pane have the bar? Every pane does: Claude, a shell, or a sleeping chat.
     pub fn toolbar_wanted(&self, id: u64) -> bool {
-        self.cfg.toolbar && self.panes.contains_key(&id)
+        self.cfg.toolbar && self.panes.get(&id).is_some_and(|p| p.file.is_none())
     }
 
     /// The bar at the bottom of pane rect `r`.
@@ -229,26 +229,22 @@ impl App {
 
     pub fn paint_toolbars(&self) {
         let g = &self.gfx;
-        let r = self.s(5.0);
+        let r = self.s(7.0);
         // How lit a button is (0 = resting, 1 = mouse on it), easing in and out.
         let lit = |id: u64, slot: u64| self.hover_fade.amount(Self::tool_key(id, slot));
         let chip_fill = |t: f32| BG.mix(TAB_HOVER, t);
-        let chip_edge = |t: f32| BORDER.mix(TEXT_DIM.mix(BORDER, 0.5), t);
         for t in &self.ui.tools {
             let open = self.ui.boxes.iter().any(|b| b.id == t.id);
             // Mic: an icon-only chip. Red while it listens.
             let hot = lit(t.id, 1) > 0.5;
             let (fill, icon) = self.mic_colors(t.id, hot);
-            g.round(t.mic, r, fill.unwrap_or(BG), 1.0);
-            g.outline(t.mic, r, if fill.is_some() && !hot { fill.unwrap() } else if hot { TEXT_DIM.mix(BORDER, 0.5) } else { BORDER }, 1.0);
+            g.round(t.mic, r, fill.unwrap_or(chip_fill(lit(t.id, 1))), 1.0);
             g.mic(t.mic.cx(), t.mic.cy(), t.mic.h * 0.56, icon);
             self.paint_voice_status(t);
 
             // Rich input: a small text-box icon, the label, and its keys (dimmer).
             let f = lit(t.id, 2);
-            let border = if open { ACCENT.mix(BORDER, 0.45) } else { chip_edge(f) };
-            g.round(t.rich, r, chip_fill(f), 1.0);
-            g.outline(t.rich, r, border, 1.0);
+            g.round(t.rich, r, if open { TAB_ON } else { chip_fill(f) }, 1.0);
             let fg = if open { TEXT } else { TEXT_DIM.mix(TEXT, f) };
             let pad = self.s(8.0);
             let iw = self.s(14.0);
@@ -267,7 +263,6 @@ impl App {
             if t.folder.w > self.s(40.0) {
                 let f = lit(t.id, 3);
                 g.round(t.folder, r, chip_fill(f), 1.0);
-                g.outline(t.folder, r, chip_edge(f), 1.0);
                 let fg = TEXT_DIM.mix(TEXT, f);
                 let (iw, ih) = (self.s(14.0).round(), self.s(10.0).round());
                 let ix = (t.folder.x + pad).round();
@@ -284,7 +279,6 @@ impl App {
                 let c = t.changes;
                 let f = lit(t.id, 4);
                 g.round(c, r, chip_fill(f), 1.0);
-                g.outline(c, r, chip_edge(f), 1.0);
                 let fg = TEXT_DIM.mix(TEXT, f);
                 let th = (1.2 * g.scale).round().max(1.0);
                 let ix = (c.x + pad).round();
@@ -302,7 +296,6 @@ impl App {
             for (k, (pr, p)) in t.ports[..t.n_ports].iter().enumerate() {
                 let f = lit(t.id, 5 + k as u64);
                 g.round(*pr, r, chip_fill(f), 1.0);
-                g.outline(*pr, r, BORDER.mix(GREEN.mix(BORDER, 0.4), f), 1.0);
                 let fg = TEXT_DIM.mix(TEXT, f);
                 let dot = self.s(3.0);
                 g.circle(pr.x + pad + dot, pr.cy(), dot, GREEN);

@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::{Alert, App, Tab};
+use crate::app::{App, Tab};
 use crate::layout::{Node, Rect};
 use crate::pane::Dormant;
 use crate::theme::*;
@@ -231,15 +231,13 @@ pub fn refresh(shared: Shared, done: fn()) {
         }
         // Every chat log on this PC: projects/<project>/<chat id>.jsonl.
         let mut files = Vec::new();
-        if let Ok(dirs) = std::fs::read_dir(crate::procmon::claude_dir().join("projects")) {
-            for d in dirs.flatten() {
-                if let Ok(fs) = std::fs::read_dir(d.path()) {
-                    for f in fs.flatten() {
-                        let p = f.path();
-                        if p.extension().is_some_and(|x| x == "jsonl") {
-                            if let Ok(m) = f.metadata() {
-                                files.push((p, m.len(), m.modified().map(secs).unwrap_or(0)));
-                            }
+        for d in crate::accounts::chat_dirs() {
+            if let Ok(fs) = std::fs::read_dir(d) {
+                for f in fs.flatten() {
+                    let p = f.path();
+                    if p.extension().is_some_and(|x| x == "jsonl") {
+                        if let Ok(m) = f.metadata() {
+                            files.push((p, m.len(), m.modified().map(secs).unwrap_or(0)));
                         }
                     }
                 }
@@ -404,11 +402,13 @@ impl App {
         f.seen = ix.version;
         f.sel = 0;
         f.top = 0;
+        f.rows.clear(); // drawn for the old results: a click waits for the next frame
         drop(ix);
         self.invalidate();
     }
 
-    /// Keys while the box is open. Returns true when used (letters come as characters).
+    /// Keys while the box is open. Returns true when used (letters come as characters; so
+    /// `ctrl` is false for AltGr, which types \, @ or { on many keyboards).
     pub fn finder_key(&mut self, vk: u16, ctrl: bool) -> bool {
         use crate::input::*;
         let Some(f) = &mut self.ui.finder else { return false };
@@ -454,10 +454,10 @@ impl App {
     }
 
     /// Mouse press while the box is open: a row opens that chat; outside closes the box.
-    pub fn finder_mouse_down(&mut self, x: f32, y: f32) -> bool {
+    pub fn finder_mouse_down(&mut self, x: f32, y: f32, button: u8) -> bool {
         let Some(f) = &self.ui.finder else { return false };
         if let Some((_, i)) = f.rows.iter().find(|(r, _)| r.contains(x, y)) {
-            if let Some(h) = f.hits.get(*i).cloned() {
+            if let Some(h) = f.hits.get(*i).filter(|_| button == 0).cloned() {
                 self.finder_open(&h);
             }
         } else if !f.card.contains(x, y) {
@@ -482,11 +482,7 @@ impl App {
     /// Show that chat: its tab if it has one, else a new sleeping tab in its folder.
     pub fn finder_open(&mut self, h: &Hit) {
         self.ui.finder = None;
-        let has = |p: &crate::pane::Pane| {
-            p.stats.claude.as_ref().is_some_and(|c| c.session_id == h.session)
-                || p.dormant.as_ref().and_then(|d| d.claude_session.as_deref()) == Some(h.session.as_str())
-        };
-        if let Some(id) = self.panes.values().find(|p| has(p)).map(|p| p.id) {
+        if let Some(id) = self.panes.values().find(|p| p.chat_id() == Some(h.session.as_str())).map(|p| p.id) {
             if let Some(ti) = self.tab_of(id) {
                 self.activate(ti);
                 self.focus_pane(id);
@@ -500,14 +496,13 @@ impl App {
         let cwd = Some(h.cwd.clone()).filter(|d| !d.is_empty() && std::path::Path::new(d).is_dir());
         let prof = self.claude_profile();
         let id = self.add_pane(&prof, cwd);
+        self.use_account_of(id, &h.session);
         if let Some(p) = self.panes.get_mut(&id) {
             p.dormant = Some(Dormant { claude_session: Some(h.session.clone()), claude_name: Some(h.title.clone()), freed_mb: None, elsewhere });
         }
         let tid = self.id();
-        self.tabs.push(Tab { id: tid, root: Node::Leaf(id), focus: id, custom_title: None, alert: Alert::None, zoom: None });
-        let ti = self.tabs.len() - 1;
-        self.activate(ti);
-        self.relayout();
+        self.tabs.push(Tab::new(tid, Node::Leaf(id)));
+        self.activate(self.tabs.len() - 1);
         self.show_toast("Press Enter to continue this chat.".into());
     }
 
@@ -538,8 +533,7 @@ impl App {
         let list_h = if shown == 0 { row_h } else { shown as f32 * row_h };
         let card = Rect::new(((w - cw) / 2.0).round(), (self.bar_h() + 36.0 * s).round(), cw, input_h + list_h + foot_h);
         f.card = card;
-        g.round(card, 10.0 * s, CARD, 1.0);
-        g.outline(card, 10.0 * s, BORDER, 1.0);
+        g.float(card, 12.0 * s, CARD, BORDER);
         // The query line.
         let pad = 16.0 * s;
         let q = if f.query.is_empty() { "Search all your Claude chats…".to_string() } else { format!("{}▏", f.query) };

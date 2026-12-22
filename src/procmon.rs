@@ -17,6 +17,8 @@ use crate::pane::{wake, AppEvent};
 #[derive(Clone, Debug, Default)]
 pub struct ClaudeInfo {
     pub pid: u32,
+    /// The Claude folder (account) it runs with.
+    pub dir: PathBuf,
     pub session_id: String,
     pub name: String,
     /// "busy", "idle", "asking" or "shell".
@@ -27,6 +29,9 @@ pub struct ClaudeInfo {
 
 #[derive(Clone, Debug, Default)]
 pub struct PaneStats {
+    /// The program these numbers are about (the one the pane started). Numbers of the program
+    /// that ran there before can still arrive after a restart.
+    pub root: u32,
     /// Private memory of the whole process tree, in bytes.
     pub mem: u64,
     /// Biggest processes in the tree: (name, bytes).
@@ -179,14 +184,15 @@ pub fn claude_dir() -> PathBuf {
     PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".claude")
 }
 
-fn read_session(pid: u32) -> Option<ClaudeInfo> {
-    let path = claude_dir().join("sessions").join(format!("{pid}.json"));
+pub fn read_session(dir: &std::path::Path, pid: u32) -> Option<ClaudeInfo> {
+    let path = dir.join("sessions").join(format!("{pid}.json"));
     let text = std::fs::read_to_string(path).ok()?;
     let f: SessionFile = serde_json::from_str(&text).ok()?;
     let waiting = f.waiting_for.unwrap_or_default();
     let status = if !waiting.is_empty() { "asking".to_string() } else { f.status.unwrap_or_else(|| "idle".into()) };
     Some(ClaudeInfo {
         pid,
+        dir: dir.to_path_buf(),
         session_id: f.session_id,
         name: f.name.unwrap_or_default(),
         status,
@@ -195,8 +201,16 @@ fn read_session(pid: u32) -> Option<ClaudeInfo> {
     })
 }
 
-/// `targets` = (pane id, process id of the program the pane started).
-pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
+/// The newest status of a Claude seen before. Its file can be half written when we read it:
+/// then the old status counts for one more second.
+fn follow(c: ClaudeInfo) -> Option<ClaudeInfo> {
+    read_session(&c.dir, c.pid).or_else(|| Some(c).filter(|c| c.dir.join("sessions").join(format!("{}.json", c.pid)).exists() && alive(c.pid)))
+}
+
+/// (pane id, process id of the program the pane started, the Claude folder it uses).
+pub type Target = (u64, u32, PathBuf);
+
+pub fn start(targets: Arc<Mutex<Vec<Target>>>, tx: Sender<AppEvent>) {
     std::thread::Builder::new()
         .name("procmon".into())
         .spawn(move || {
@@ -206,7 +220,7 @@ pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
             // The full process list is the costly part, so it runs every 4th second.
             // Claude's status files are tiny, so they are read every second (fast alerts).
             let mut last: Snapshot = Snapshot::default();
-            let mut last_list: Vec<(u64, u32)> = Vec::new();
+            let mut last_list: Vec<Target> = Vec::new();
             let mut tick: u64 = 0;
             loop {
                 let list = targets.lock().unwrap().clone();
@@ -214,8 +228,8 @@ pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
                 tick += 1;
                 if !full {
                     for (_, st) in last.panes.iter_mut() {
-                        if let Some(c) = &st.claude {
-                            st.claude = read_session(c.pid);
+                        if let Some(c) = st.claude.take() {
+                            st.claude = follow(c);
                         }
                     }
                     if tx.send(AppEvent::Stats(last.clone())).is_err() {
@@ -233,14 +247,14 @@ pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
                     kids.entry(p.ppid).or_default().push(*pid);
                 }
                 let mut snap = Snapshot::default();
-                for (pane, root) in list {
-                    let mut st = PaneStats::default();
+                for (pane, root, dir) in list {
+                    let mut st = PaneStats { root, ..Default::default() };
                     let Some(rp) = procs.get(&root) else {
                         snap.panes.push((pane, st));
                         continue;
                     };
                     let mut stack = vec![(root, rp.created)];
-                    let mut claude: Option<(u32, i64)> = None;
+                    let mut claudes: Vec<(u32, i64)> = Vec::new();
                     let mut by_name: HashMap<String, u64> = HashMap::new();
                     while let Some((pid, parent_created)) = stack.pop() {
                         let Some(p) = procs.get(&pid) else { continue };
@@ -256,8 +270,8 @@ pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
                             }
                         }
                         *by_name.entry(p.name.clone()).or_default() += p.private;
-                        if p.name.eq_ignore_ascii_case("claude.exe") && claude.is_none_or(|(_, c)| p.created > c) {
-                            claude = Some((pid, p.created));
+                        if p.name.eq_ignore_ascii_case("claude.exe") {
+                            claudes.push((pid, p.created));
                         }
                         if let Some(ch) = kids.get(&pid) {
                             for c in ch {
@@ -271,7 +285,14 @@ pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
                     st.top = top;
                     st.ports.sort_unstable();
                     st.ports.dedup();
-                    st.claude = claude.and_then(|(pid, _)| read_session(pid));
+                    // The Claude seen here before, as long as it runs: a `claude -p` started by
+                    // a script in the tab is not your chat. Else the newest one.
+                    let before = last.panes.iter().find(|(id, s)| *id == pane && s.root == root).and_then(|(_, s)| s.claude.clone());
+                    claudes.sort_by(|a, b| b.1.cmp(&a.1));
+                    st.claude = before
+                        .filter(|c| claudes.iter().any(|(pid, _)| *pid == c.pid))
+                        .and_then(follow)
+                        .or_else(|| claudes.iter().find_map(|(pid, _)| read_session(&dir, *pid)));
                     snap.panes.push((pane, st));
                 }
                 let self_mem = procs.get(&me).map(|p| p.private).unwrap_or(0);
@@ -291,8 +312,7 @@ pub fn start(targets: Arc<Mutex<Vec<(u64, u32)>>>, tx: Sender<AppEvent>) {
 /// Reads only the last 512 KB of the chat file, so it is fast even for huge chats.
 pub fn chat_title(session: &str) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
-    let dirs = std::fs::read_dir(claude_dir().join("projects")).ok()?;
-    let path = dirs.flatten().map(|d| d.path().join(format!("{session}.jsonl"))).find(|p| p.exists())?;
+    let path = crate::images::transcript_path(session)?;
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     f.seek(SeekFrom::Start(len.saturating_sub(512 * 1024))).ok()?;
@@ -320,14 +340,15 @@ pub fn chat_title(session: &str) -> Option<String> {
     ai
 }
 
-/// Claude chats running in other windows (Warp, Windows Terminal...): (pid, info).
+/// Claude chats running in other windows (Warp, Windows Terminal...). Reads only Claude's
+/// tiny status files; `chat_title` has the name.
 pub fn other_chats(ours: &[u32]) -> Vec<ClaudeInfo> {
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(claude_dir().join("sessions")) else { return out };
-    for e in entries.flatten() {
+    let sessions = crate::accounts::dirs().into_iter().filter_map(|dir| Some((std::fs::read_dir(dir.join("sessions")).ok()?, dir)));
+    for (e, dir) in sessions.flat_map(|(entries, dir)| entries.flatten().map(move |e| (e, dir.clone()))) {
         let name = e.file_name().to_string_lossy().to_string();
         let Some(pid) = name.strip_suffix(".json").and_then(|p| p.parse::<u32>().ok()) else { continue };
-        if ours.contains(&pid) || !alive(pid) {
+        if ours.contains(&pid) || !wrote(pid, &e.path()) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
@@ -335,17 +356,32 @@ pub fn other_chats(ours: &[u32]) -> Vec<ClaudeInfo> {
         if v.get("kind").and_then(|k| k.as_str()).is_some_and(|k| k != "interactive") {
             continue;
         }
-        if let Some(mut info) = read_session(pid) {
-            if !transcript_exists(&info.session_id) {
-                continue;
-            }
-            if let Some(t) = chat_title(&info.session_id) {
-                info.name = t;
-            }
-            out.push(info);
-        }
+        out.extend(read_session(&dir, pid));
     }
     out
+}
+
+/// Does the process that wrote this status file still run? A Claude that was stopped leaves
+/// its file behind, and Windows gives the ids of ended processes to new ones: a process
+/// that started after the file was written is another one.
+fn wrote(pid: u32, file: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    const SECOND: u64 = 10_000_000;
+    if !alive(pid) {
+        return false;
+    }
+    let Ok(written) = std::fs::metadata(file).map(|m| m.last_write_time()) else { return false };
+    let mut t = [FILETIME::default(); 4];
+    let [made, a, b, c] = &mut t;
+    let known = unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let ok = GetProcessTimes(h, made, a, b, c).is_ok();
+        let _ = CloseHandle(h);
+        ok
+    };
+    !known || ((t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64) <= written + SECOND
 }
 
 pub fn alive(pid: u32) -> bool {
@@ -362,12 +398,7 @@ pub fn alive(pid: u32) -> bool {
 
 /// True when Claude saved this chat to disk (an empty new chat has no file and cannot be resumed).
 pub fn transcript_exists(session: &str) -> bool {
-    if session.is_empty() {
-        return false;
-    }
-    let Ok(dirs) = std::fs::read_dir(claude_dir().join("projects")) else { return false };
-    let file = format!("{session}.jsonl");
-    dirs.flatten().any(|d| d.path().join(&file).exists())
+    crate::images::transcript_path(session).is_some()
 }
 
 pub fn fmt_bytes(b: u64) -> String {

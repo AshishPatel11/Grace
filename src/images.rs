@@ -47,9 +47,8 @@ pub fn transcript_path(session: &str) -> Option<PathBuf> {
     if session.is_empty() {
         return None;
     }
-    let dirs = std::fs::read_dir(crate::procmon::claude_dir().join("projects")).ok()?;
     let file = format!("{session}.jsonl");
-    dirs.flatten().map(|d| d.path().join(&file)).find(|p| p.exists())
+    crate::accounts::chat_dirs().into_iter().map(|d| d.join(&file)).find(|p| p.exists())
 }
 
 /// Where each `[Image #N]` of one chat is stored in its log: N -> (line start, which picture in that message).

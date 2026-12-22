@@ -33,7 +33,8 @@ impl App {
     /// What the point (window pixels) is, for WM_NCHITTEST. Only the strip at the top
     /// is not plain window content.
     pub fn caption_hit(&self, x: f32, y: f32) -> u32 {
-        if y >= self.bar_h() {
+        // Over the sidebar, its whole first line moves the window.
+        if y >= if x < self.side_w() { self.side_top() } else { self.bar_h() } {
             return HTCLIENT;
         }
         if let Some(i) = self.ui.caption.iter().position(|r| r.contains(x, y)) {
@@ -42,7 +43,8 @@ impl App {
         let on_control = self.ui.tabs.iter().any(|t| t.rect.contains(x, y))
             || self.ui.plus.contains(x, y)
             || self.ui.menu.contains(x, y)
-            || self.ui.sys.contains(x, y);
+            || self.ui.sys.contains(x, y)
+            || self.side_control(x, y);
         if on_control || self.ui.rename.is_some() {
             HTCLIENT
         } else {

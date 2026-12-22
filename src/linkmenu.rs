@@ -21,7 +21,7 @@ pub const I_REFRESH: &str = "\u{E72C}";
 pub const I_ZOOM: &str = "\u{E740}";
 pub const I_OPEN_SMALL: &str = "\u{E8A7}";
 const I_GLOBE: char = '\u{E774}';
-const I_DOC: char = '\u{E8A5}';
+pub const I_DOC: char = '\u{E8A5}';
 const I_PHOTO: char = '\u{EB9F}';
 const I_VIDEO: char = '\u{E714}';
 const I_MUSIC: char = '\u{E8D6}';
@@ -181,7 +181,7 @@ impl App {
             w = w.max(pad + 40.0 * s + g.measure(&it.label, &g.ui) + 28.0 * s + hint_w(&it.hint) + 10.0 * s + pad);
         }
         w = w.max(62.0 * s + g.measure(&title, &g.ui_bold).max(g.measure(&sub, &g.ui_small)) + 16.0 * s);
-        let w = w.clamp(250.0 * s, (460.0 * s).min(cw - 16.0 * s)).round();
+        let w = w.max(250.0 * s).min(460.0 * s).min((cw - 16.0 * s).max(0.0)).round();
         let body: f32 = m.items.iter().map(|it| if it.cmd == 0 { line_h } else { row_h }).sum();
         let h = head_h + 1.0 + 2.0 * pad + body;
 
@@ -201,14 +201,7 @@ impl App {
         m.card = card;
         let radius = 10.0 * s;
 
-        // Soft shadow, then the card.
-        let black = Rgb::hex(0x000000);
-        for (grow, drop, a) in [(14.0, 8.0, 0.10), (8.0, 5.0, 0.14), (3.0, 2.0, 0.22)] {
-            let r = card.inset(-grow * s);
-            g.round(Rect::new(r.x, r.y + drop * s, r.w, r.h), radius + grow * s, black, a);
-        }
-        g.round(card, radius, MENU_BG, 1.0);
-        g.outline(card, radius, MENU_EDGE, 1.0);
+        g.float(card, radius, MENU_BG, MENU_EDGE);
 
         // The link: icon in a tinted square, its name, and where it points.
         let tile = Rect::new(x + 12.0 * s, y + (head_h - 32.0 * s) / 2.0, 32.0 * s, 32.0 * s);

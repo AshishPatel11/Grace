@@ -1,5 +1,8 @@
 //! Small Win32 helpers: clipboard, tray popups, taskbar flash, icons, dialogs.
 
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
 use windows::core::{w, HSTRING, PCSTR, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
@@ -92,6 +95,10 @@ pub fn set_clipboard_text(hwnd: HWND, text: &str) {
 /// the screen and could swallow Grace's "new output" message (see `drain_or_retry`).
 pub fn shell_open(target: &str) {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+    // The test copy starts no other programs: the app for a .rs or .json file can be VS Code.
+    if crate::dev() {
+        return;
+    }
     let target = target.to_string();
     let _ = std::thread::Builder::new().name("shell-open".into()).spawn(move || unsafe {
         // Microsoft's advice for ShellExecute: COM set up on the calling thread.
@@ -346,11 +353,80 @@ pub fn show_in_explorer(path: &str) {
 
 /// Open a file in the editor at a line. `editor` = "code" uses VS Code's `-g`.
 pub fn open_in_editor(editor: &str, path: &str, line: Option<u32>, col: Option<u32>) {
-    use std::os::windows::process::CommandExt;
-    if editor.trim().is_empty() || std::path::Path::new(path).is_dir() {
+    let editor = editor.trim();
+    if editor.is_empty() || Path::new(path).is_dir() {
         shell_open(path);
         return;
     }
+    // The test copy only starts a stand-in that is given by its whole path.
+    if crate::dev() && !Path::new(editor.trim_start_matches('"')).is_absolute() {
+        return;
+    }
+    let found = find_editor(editor, &std::env::var_os("PATH").unwrap_or_default());
+    let started = found.is_some_and(|(exe, args)| editor_command(&exe, &args, path, line, col).spawn().is_ok());
+    if !started {
+        // Not `shell_open`: that would run a .bat or .js file instead of showing it.
+        let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+    }
+}
+
+/// The program of an `editor` setting, and what else is in it ("code -n"). Like the command
+/// line it looks in the folders of PATH, then where programs tell Windows they are.
+fn find_editor(editor: &str, path: &OsStr) -> Option<(PathBuf, Vec<String>)> {
+    let file = |base: PathBuf| {
+        let runs = |p: &PathBuf| p.extension().is_some_and(|e| ["exe", "com", "cmd", "bat"].iter().any(|x| e.eq_ignore_ascii_case(x))) && p.is_file();
+        ["", ".exe", ".com", ".cmd", ".bat"].iter().map(|end| PathBuf::from(format!("{}{end}", base.display()))).find(runs)
+    };
+    let find = |name: &str| {
+        if name.contains(['\\', '/']) {
+            return file(name.into());
+        }
+        std::env::split_paths(path).filter(|d| d.is_absolute()).find_map(|d| file(d.join(name))).or_else(|| app_path(name))
+    };
+    let split = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+    let (exe, args) = if let Some((name, rest)) = editor.strip_prefix('"').and_then(|e| e.split_once('"')) {
+        (find(name)?, split(rest))
+    } else {
+        // A path with spaces and no quotes: the longest part that is a program.
+        let ends = std::iter::once(editor.len()).chain(editor.rmatch_indices(' ').map(|m| m.0));
+        ends.filter_map(|e| Some((find(editor[..e].trim())?, split(&editor[e..])))).next()?
+    };
+    Some((behind_cmd(&exe).unwrap_or(exe), args))
+}
+
+/// VS Code and its relatives put a small "code.cmd" in PATH that starts Code.exe: this is
+/// that Code.exe.
+fn behind_cmd(cmd: &Path) -> Option<PathBuf> {
+    if cmd.extension()?.eq_ignore_ascii_case("exe") {
+        return None;
+    }
+    let text = std::fs::read_to_string(cmd).ok()?;
+    if !text.contains("ELECTRON_RUN_AS_NODE") {
+        return None;
+    }
+    let exe = text.split("%~dp0").nth(1)?.split('"').next().filter(|e| e.to_ascii_lowercase().ends_with(".exe"))?;
+    std::path::absolute(cmd.parent()?.join(exe.trim_start_matches(['\\', '/']))).ok().filter(|p| p.is_file())
+}
+
+/// Where a program told Windows it is ("App Paths" in the registry).
+fn app_path(name: &str) -> Option<PathBuf> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let key = HSTRING::from(format!(r"Software\Microsoft\Windows\CurrentVersion\App Paths\{}.exe", name.strip_suffix(".exe").unwrap_or(name)));
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| {
+        let mut buf = [0u16; 1024];
+        let mut size = std::mem::size_of_val(&buf) as u32;
+        let r = unsafe { RegGetValueW(root, &key, None, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut size)) };
+        let len = buf.iter().position(|c| *c == 0)?;
+        let p = PathBuf::from(String::from_utf16_lossy(&buf[..len]).trim_matches('"'));
+        (r.is_ok() && p.is_file()).then_some(p)
+    })
+}
+
+/// The editor is started itself, not with a `cmd /C` line: there "&", "^" and "%" in a file
+/// name are commands. (An editor that is a .cmd file still needs cmd; then Rust makes every
+/// letter safe, or refuses to start it.)
+fn editor_command(exe: &Path, args: &[String], path: &str, line: Option<u32>, col: Option<u32>) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
     let mut target = path.to_string();
     if let Some(l) = line {
         target.push_str(&format!(":{l}"));
@@ -358,11 +434,79 @@ pub fn open_in_editor(editor: &str, path: &str, line: Option<u32>, col: Option<u
             target.push_str(&format!(":{c}"));
         }
     }
-    let r = std::process::Command::new("cmd")
-        .args(["/C", editor, "-g", &target])
-        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-        .spawn();
-    if r.is_err() {
-        shell_open(path);
+    let mut c = std::process::Command::new(exe);
+    c.args(args).arg("-g").arg(target);
+    // Set when Grace was started from VS Code's terminal: Code.exe would run as Node.
+    c.env_remove("ELECTRON_RUN_AS_NODE").creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All legal in a file name, and all special for cmd.
+    const NAMES: &[&str] = &["a&hostname&.md", "100%PATH%.txt", "x^y^.rs", "tom & jerry (1).md", "!PATH!;a,b=c.txt", "it's `$(x)`.md", "%~1%%.txt", "-g.txt"];
+
+    /// A folder like VS Code's: bin\code (for bash), bin\code.cmd, Code.exe.
+    fn fake(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("grace editor {name} {}", std::process::id()));
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        for f in ["Code.exe", "bin/code", "other.exe"] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        std::fs::write(d.join("bin/code.cmd"), "@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n\"%~dp0..\\Code.exe\" \"%~dp0..\\5333c1\\cli.js\" %*\r\n").unwrap();
+        // Another kind of .cmd: writes down what it was given.
+        std::fs::write(d.join("bin/ed.cmd"), "@>\"%~dp0got.txt\" echo(%*\r\n").unwrap();
+        d
+    }
+
+    #[test]
+    fn finds_the_editor() {
+        let d = fake("find");
+        let path = d.join("bin").into_os_string();
+        let find = |e: &str| find_editor(e, &path);
+        let code = d.join("Code.exe");
+        assert_eq!(find("code"), Some((code.clone(), vec![])));
+        assert_eq!(find("code.cmd"), Some((code.clone(), vec![])));
+        assert_eq!(find("code -n --wait"), Some((code.clone(), vec!["-n".into(), "--wait".into()])));
+        // Not one that starts Code.exe, so it is used itself.
+        assert_eq!(find("ed"), Some((d.join("bin/ed.cmd"), vec![])));
+        // A whole path with spaces, with and without quotes and words after it.
+        let other = d.join("other.exe");
+        let o = other.to_string_lossy();
+        assert_eq!(find(&o), Some((other.clone(), vec![])));
+        assert_eq!(find(o.trim_end_matches(".exe")), Some((other.clone(), vec![])));
+        assert_eq!(find(&format!("{o} -x")), Some((other.clone(), vec!["-x".into()])));
+        assert_eq!(find(&format!("\"{o}\" -x")), Some((other.clone(), vec!["-x".into()])));
+        for none in ["no-such-editor-1", "\"", "\"\"", " ", "C:\\no such\\ed.exe -x"] {
+            assert_eq!(find(none), None, "{none:?}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_command_has_the_file_name_as_it_is() {
+        for n in NAMES {
+            let path = format!("C:\\w\\{n}");
+            let c = editor_command(Path::new("C:\\x\\Code.exe"), &["-n".into()], &path, Some(12), Some(3));
+            assert_eq!(c.get_program(), "C:\\x\\Code.exe");
+            assert_eq!(c.get_args().collect::<Vec<_>>(), ["-n", "-g", &format!("{path}:12:3")]);
+            let c = editor_command(Path::new("Code.exe"), &[], &path, None, Some(3));
+            assert_eq!(c.get_args().collect::<Vec<_>>(), ["-g", &path]);
+        }
+    }
+
+    /// Really starts a .cmd file: what comes after "&" must reach it as text.
+    #[test]
+    fn a_cmd_editor_gets_the_file_name_as_it_is() {
+        let d = fake("run");
+        for n in NAMES {
+            let path = format!("C:\\w\\{n}");
+            let ok = editor_command(&d.join("bin/ed.cmd"), &[], &path, Some(7), None).status().unwrap();
+            let got = std::fs::read_to_string(d.join("bin/got.txt")).unwrap();
+            assert_eq!((ok.success(), got.trim().replace('"', "")), (true, format!("-g {path}:7")), "{got}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
