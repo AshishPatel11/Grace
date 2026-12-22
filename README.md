@@ -380,6 +380,8 @@ or holding a key cannot break it. ClaudeSnap must be rebuilt and restarted to ge
 
 ## How it is built (for whoever changes it)
 
+Going on with the work on another PC? Read `docs/HANDOFF.md` first. Window tests: `tests/window/`.
+
 - Rust. The terminal core is `alacritty_terminal` (the same one the Zed editor uses): it reads the
   codes programs send. Windows ConPTY runs the shell.
 - Drawing: Direct2D + DirectWrite (the text engine Windows Terminal uses), so emoji, symbols and
@@ -405,4 +407,3 @@ or holding a key cannot break it. ClaudeSnap must be rebuilt and restarted to ge
 - One unexplained exit happened during a 20,000-line flood test at 98% system RAM. It did not happen
   again in 3 repeats. The crash logger is now on, so a repeat will leave its reason in the log.
 - ClaudeSnap → Grace compiles, but has not been tried end to end yet.
-- The tabs sit under the normal Windows title bar (no custom title bar yet).

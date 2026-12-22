@@ -1,0 +1,195 @@
+"""Test helper for Grace's test copy (--dev): start it alone, talk to its pipe, take pictures.
+
+Each GT_NAME has its own window, settings folder, projects and pipe, so several can run at the
+same time. It starts target/release/grace.exe (or the program in GT_EXE).
+
+Everything it makes is in %TEMP%/grace-window-tests. The settings are not the user's, and
+Claude is a stand-in that talks to nothing, so neither the user's Grace nor any real chat is
+touched. That folder must be outside this repo: a project is found by its git folder.
+"""
+import ctypes, json, os, subprocess, sys, tempfile, time
+from ctypes import wintypes
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+OUT = Path(tempfile.gettempdir()).resolve() / "grace-window-tests"
+NAME = os.environ.setdefault("GT_NAME", "main")
+ROOT = OUT / NAME
+EXE = Path(os.environ.get("GT_EXE") or REPO / "target" / "release" / "grace.exe")
+SHOTS = OUT / "shots" / NAME
+USER = "gt-" + NAME
+CLAUDE = ROOT / "claude"
+u, g = ctypes.windll.user32, ctypes.windll.gdi32
+u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+u.FindWindowW.restype = wintypes.HWND
+for f in (u.GetDC, u.GetWindowDC):
+    f.restype = wintypes.HDC; f.argtypes = [wintypes.HWND]
+g.CreateCompatibleDC.restype = wintypes.HDC; g.CreateCompatibleDC.argtypes = [wintypes.HDC]
+g.CreateCompatibleBitmap.restype = wintypes.HBITMAP; g.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+g.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]; g.SelectObject.restype = wintypes.HGDIOBJ
+g.DeleteObject.argtypes = [wintypes.HGDIOBJ]; g.DeleteDC.argtypes = [wintypes.HDC]; u.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+u.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+g.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+u.GetClientRect.argtypes = [wintypes.HWND, ctypes.c_void_p]
+u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+
+
+u.FindWindowExW.restype = wintypes.HWND
+u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+
+def stand_in(source):
+    """Builds a stand-in for claude.exe (each in its own folder, the name must be claude.exe)."""
+    src, exe = HERE / f"{source}.rs", OUT / source / "claude.exe"
+    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["rustc", "-O", "--edition", "2021", "-o", str(exe), str(src)], check=True)
+    return exe
+
+
+def config(claude):
+    """Settings with stand-ins for everything that would start a real program or a download."""
+    ROOT.mkdir(parents=True, exist_ok=True)
+    editor = ROOT / "fake-editor.cmd"  # writes what it was asked to open to editor.log
+    editor.write_text('@>>"%~dp0editor.log" echo %2\n', newline="\r\n")
+    return (f"editor = '{editor.as_posix()}'\nvoice_engine = \"offline\"\n"
+            f'claude_command = "{claude.as_posix()}"\nnotify_popup = false\ndefault_profile = "Claude"\n'
+            f'[[profiles]]\nname = "Claude"\ncommand = "{claude.as_posix()}"\n'
+            '[[profiles]]\nname = "PowerShell"\ncommand = "powershell.exe -NoLogo -NoProfile"\n')
+
+
+def projects():
+    """Small projects to open tabs in: three git repos, a worktree of the first, plain folders."""
+    w = ROOT / "work"
+    if (w / "ready").exists():
+        return
+    for d in ("Classpulse/src", "storefront/src", "pulse-term/src", "notes", "client-a/web", "client-b/web"):
+        (w / d).mkdir(parents=True, exist_ok=True)
+    git = lambda d, *a: subprocess.run(["git", "-C", str(w / d), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+    for d in ("Classpulse", "storefront", "pulse-term"):
+        git(d, "init", "-q", "-b", "master")
+    git("Classpulse", "commit", "-q", "--allow-empty", "-m", "first")
+    git("Classpulse", "worktree", "add", "-q", "-b", "fix", str(w / "classpulse-fix"))
+    (w / "ready").write_text("")
+
+
+def hwnd():
+    """The window of THIS agent's test copy (others may run at the same time)."""
+    try:
+        pid = int((ROOT / "pid").read_text())
+    except (OSError, ValueError):
+        return None
+    h = None
+    while True:
+        h = u.FindWindowExW(None, h, "GraceDevWindow", None)
+        if not h:
+            return None
+        p = wintypes.DWORD()
+        u.GetWindowThreadProcessId(h, ctypes.byref(p))
+        if p.value == pid:
+            return h
+
+
+def send(**kw):
+    """One command to the test copy's own pipe."""
+    path = rf"\\.\pipe\grace-dev-{USER}"
+    for _ in range(200):
+        try:
+            with open(path, "r+b", buffering=0) as p:
+                p.write((json.dumps(kw) + "\n").encode())
+                out = b""
+                while not out.endswith(b"\n"):
+                    part = p.read(65536)
+                    if not part:
+                        break
+                    out += part
+                return json.loads(out)
+        except OSError:
+            time.sleep(0.05)
+    raise SystemExit("the test copy does not answer")
+
+
+def settings():
+    """The test copy's settings file. Never the real Claude: without it Grace would start that."""
+    cfg = ROOT / "appdata" / "Grace-dev" / "config.toml"
+    if not cfg.exists() or "fake" not in cfg.read_text(encoding="utf-8", errors="replace"):
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text(config(stand_in("fake_claude")), encoding="utf-8")
+    assert "fake_claude" in cfg.read_text(encoding="utf-8"), "the stand-in Claude is not set"
+
+
+def start(width=1280, height=780):
+    if hwnd():
+        raise SystemExit("a test copy already runs")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    (ROOT / "appdata").mkdir(parents=True, exist_ok=True)
+    (CLAUDE / "sessions").mkdir(parents=True, exist_ok=True)
+    env.update(APPDATA=str(ROOT / "appdata"), CLAUDE_CONFIG_DIR=str(CLAUDE), USERNAME=USER)
+    settings()
+    projects()
+    p = subprocess.Popen([str(EXE), "--dev"], env=env, cwd=str(ROOT))
+    (ROOT / "pid").write_text(str(p.pid))
+    for _ in range(100):
+        if hwnd():
+            break
+        time.sleep(0.05)
+    size(width, height)
+    return p
+
+
+def size(w, h):
+    # Behind everything, without taking the keyboard.
+    u.SetWindowPos(hwnd(), wintypes.HWND(1), 40, 40, w, h, 0x0010)
+    time.sleep(0.15)
+
+
+def answer_box(yes=True):
+    """Answers a yes/no box, only when the test copy's own window owns it."""
+    u.GetWindow.restype = wintypes.HWND; u.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    d = None
+    while True:
+        d = u.FindWindowExW(None, d, "#32770", None)
+        if not d:
+            return False
+        if u.GetWindow(d, 4) == hwnd():
+            u.PostMessageW(d, 0x0111, 6 if yes else 7, 0)
+            time.sleep(0.2)
+            return True
+
+
+def stop():
+    h = hwnd()
+    if h:
+        for f in (CLAUDE / "sessions").glob("*.json"):
+            j = json.loads(f.read_text()); j.update(status="idle", waitingFor=""); f.write_text(json.dumps(j))
+        if not answer_box():
+            time.sleep(1.3)
+            u.PostMessageW(h, 0x0010, 0, 0)
+        for _ in range(60):
+            if not hwnd():
+                return
+            time.sleep(0.05)
+        raise SystemExit("the test copy did not close")
+
+
+def shot(name):
+    from PIL import Image
+    h = hwnd()
+    r = wintypes.RECT(); u.GetClientRect(h, ctypes.byref(r))
+    w, ht = r.right, r.bottom
+    dc = u.GetDC(h); mem = g.CreateCompatibleDC(dc); bmp = g.CreateCompatibleBitmap(dc, w, ht)
+    g.SelectObject(mem, bmp)
+    u.PrintWindow(h, mem, 3)  # client area only, with what Direct2D drew
+    head = ctypes.create_string_buffer(40)
+    ctypes.memmove(head, (ctypes.c_int32 * 3)(40, w, -ht), 12)
+    ctypes.memmove(ctypes.addressof(head) + 12, (ctypes.c_int16 * 2)(1, 32), 4)
+    buf = ctypes.create_string_buffer(w * ht * 4)
+    g.GetDIBits(mem, bmp, 0, ht, buf, head, 0)
+    g.DeleteObject(bmp); g.DeleteDC(mem); u.ReleaseDC(h, dc)
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    out = SHOTS / f"{name}.png"
+    Image.frombuffer("RGB", (w, ht), buf, "raw", "BGRX", 0, 1).save(out)
+    return out
