@@ -199,11 +199,8 @@ fn menu(chrome: bool, list: Option<&[Profile]>, chosen: Option<&str>, used: impl
     if !chrome {
         return vec![help];
     }
-    // Windows reads "&" as "underline the next letter", and puts text after a tab on the right.
-    let line = |name: &str, right: &str| {
-        let name = name.replace('&', "&&");
-        if right.is_empty() { name } else { format!("{name}\t{}", right.replace('&', "&&")) }
-    };
+    // Text after a tab stands on the right.
+    let line = |name: &str, right: &str| if right.is_empty() { name.to_string() } else { format!("{name}\t{right}") };
     let list = list.unwrap_or_default();
     let mut items = vec![(SUB_START, "Chrome profile".to_string())];
     items.push((C_NONE, line("None", if chosen.is_none() { "✓" } else { "" })));
@@ -342,7 +339,7 @@ fn note_text(profiles: Option<usize>) -> (Vec<&'static str>, Option<&'static str
 }
 
 /// Breaks text into lines that fit `width`.
-fn wrap(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+pub fn wrap(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {
@@ -552,10 +549,10 @@ mod tests {
         let list = [Profile { dir: "Default".into(), name: "Me & you".into() }, Profile { dir: "Profile 1".into(), name: "Work".into() }];
         let used = |d: &str| (d == "Default").then(|| "R&D".to_string());
         let labels = |v: Vec<(u32, String)>| v.into_iter().filter(|i| i.0 != 0 && i.0 != SUB_END).map(|i| i.1).collect::<Vec<_>>();
-        assert_eq!(labels(menu(true, Some(&list), None, used)), ["Chrome profile", "None\t✓", "Me && you\tused by R&&D", "Work", "How to set up Chrome…"]);
+        assert_eq!(labels(menu(true, Some(&list), None, used)), ["Chrome profile", "None\t✓", "Me & you\tused by R&D", "Work", "How to set up Chrome…"]);
         assert_eq!(
             labels(menu(true, Some(&list), Some("Profile 1"), used)),
-            ["Chrome profile", "None", "Me && you\tused by R&&D", "Work\t✓", "Open this account's Chrome", "How to set up Chrome…"]
+            ["Chrome profile", "None", "Me & you\tused by R&D", "Work\t✓", "Open this account's Chrome", "How to set up Chrome…"]
         );
         assert!(labels(menu(true, Some(&list), Some("Profile 7"), used)).contains(&"Profile 7 (not found)\t✓".to_string()));
         assert_eq!(labels(menu(true, None, None, used)), ["Chrome profile", "None\t✓", "How to set up Chrome…"]);

@@ -28,6 +28,15 @@ click(*mid(row("Release notes draft")["rect"])); click(*mid(side()["pill"])); ch
 # Ctrl+Shift+2 goes to the 2nd project, and back to the tab it was left at
 key(0x32,True,True); check("Ctrl+Shift+2",active()["project"]=="storefront"); key(0x32,True); check("Ctrl+2 = 2nd in strip",active()["title"]=="PowerShell")
 key(0x31,True,True); check("back to last tab",active()["title"]=="Webhook retry tests"); key(0x32,True,True); check("remembers PowerShell",active()["title"]=="PowerShell" and active()["project"]=="storefront")
+# Ctrl+Tab goes round inside the project; the key above Tab goes to the next project
+import ctypes; OVER=ctypes.windll.user32.MapVirtualKeyW(0x29,1); TAB=9; seen=[]
+click(*mid(row("Fix the login redirect")["rect"]))
+for _ in range(4): seen.append(active()["title"]); key(TAB,True)
+check("Ctrl+Tab stays in the project",seen==["Fix the login redirect","PowerShell","Webhook retry tests","Fix the login redirect"],seen); key(TAB,True,True); key(TAB,True,True); check("Ctrl+Shift+Tab goes back, round too",active()["title"]=="Webhook retry tests",active()["title"])
+click(*mid(row("Webhook retry tests")["rect"])); order=[g[0] for g in groups()]; seen=[]
+for _ in range(len(order)+1): seen.append(active()["project"]); key(OVER,True)
+check("Ctrl+` goes through the projects, round and round",seen==[order[(order.index("Classpulse")+k)%len(order)] for k in range(len(order)+1)],(seen,order)); key(OVER,True,True); check("Ctrl+Shift+` goes back, to the tab you left",active()["title"]=="Webhook retry tests",active()["title"])
+click(*mid(row("Release notes draft")["rect"])); key(TAB,True); check("a project with one tab: Ctrl+Tab stays and says why",active()["title"]=="Release notes draft" and "Ctrl+`" in (s(cmd="menu_pick",menu="tab",tab=active()["index"])["toast"] or "")); key(0x32,True,True)
 # fold and unfold
 time.sleep(.6); click(*mid(row("Classpulse")["rect"])); check("folds",dict(groups())["Classpulse"]==[]); check("glides",side()["moving"]); time.sleep(.35); check("then stops",not side()["moving"])
 gt.shot("s2_folded"); click(*mid(row("Classpulse")["rect"])); check("unfolds",len(dict(groups())["Classpulse"])==3)

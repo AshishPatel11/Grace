@@ -1,6 +1,6 @@
 """Opens a window with 8 tabs in 5 projects, and leaves it open for t2, t3 or idle.py."""
 import json,re,time,gt
-for f in ('session.json','projects.json'): (gt.ROOT/'appdata'/'Grace-dev'/f).unlink(missing_ok=True)
+for f in ('session.json','session.copy.json','projects.json'): (gt.ROOT/'appdata'/'Grace-dev'/f).unlink(missing_ok=True)
 for f in (gt.CLAUDE/'sessions').glob('*.json'): f.unlink()
 W=gt.ROOT/"work"
 gt.start()

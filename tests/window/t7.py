@@ -26,14 +26,14 @@ if gt.hwnd(): gt.stop()
 gt.start(); time.sleep(1)
 HELP="How to set up Chrome…"; OPEN="Open this account's Chrome"
 # the lines
-r=C(); check("lines, nothing chosen",r["items"]==["Chrome profile","None\t✓","Sam","R&&D 🚀","Work","Folder is gone",HELP],r); check("no e-mail","@" not in json.dumps(r))
+r=C(); check("lines, nothing chosen",r["items"]==["Chrome profile","None\t✓","Sam","R&D 🚀","Work","Folder is gone",HELP],r); check("no e-mail","@" not in json.dumps(r))
 check("no such account",not C(7)["ok"])
 # pick, saved, tick
-r=C(0,"R&&D 🚀"); check("pick",r["chosen"]=="Profile 1" and "R&D" in r["toast"],r)
+r=C(0,"R&D 🚀"); check("pick",r["chosen"]=="Profile 1" and "R&D" in r["toast"],r)
 check("saved",json.loads(ACC.read_text(encoding="utf8"))[0]["chrome"]=="Profile 1")
-r=C(); check("tick and open line",r["items"][1]=="None" and "R&&D 🚀\t✓" in r["items"] and OPEN in r["items"],r)
-r=C(1); check("used by the other account","R&&D 🚀\tused by Main" in r["items"],r)
-r=C(1,"R&&D 🚀"); check("warns when shared","Main uses this" in r["toast"],r); r=C(1,"Work"); check("second account",r["chosen"]=="Profile 2",r)
+r=C(); check("tick and open line",r["items"][1]=="None" and "R&D 🚀\t✓" in r["items"] and OPEN in r["items"],r)
+r=C(1); check("used by the other account","R&D 🚀\tused by Main" in r["items"],r)
+r=C(1,"R&D 🚀"); check("warns when shared","Main uses this" in r["toast"],r); r=C(1,"Work"); check("second account",r["chosen"]=="Profile 2",r)
 # open: right folder, not this account's Claude folder
 C(0,OPEN); o=opened(); check("opens profile 1",'--profile-directory=Profile 1' in o and "[]" in o,o)
 C(1,OPEN); o=opened(); check("opens profile 2",'--profile-directory=Profile 2' in o,o)

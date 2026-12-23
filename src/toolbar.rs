@@ -10,6 +10,7 @@
 //!   changed file. See `diffview.rs`.
 //! - Ports: "localhost:3000 ↗" for each port a program in the tab listens on (a dev
 //!   server). Click to open it in the browser. Found by the process watcher (procmon.rs).
+//!   Its right end shares the site with a link, and says how it is shared (share.rs).
 //!
 //! On a sleeping tab, the mic and Rich input buttons wake the chat first.
 
@@ -37,6 +38,10 @@ pub struct ToolHit {
     /// Width 0 when the tab is not in a git folder (or there is no room).
     pub changes: Rect,
     pub ports: [(Rect, u16); MAX_PORTS],
+    /// The part of each port button that shares the site.
+    pub share: [Rect; MAX_PORTS],
+    /// No room for "localhost:3000": a shared port shows as ":3000" and its icon.
+    pub small: bool,
     pub n_ports: usize,
 }
 
@@ -46,6 +51,18 @@ const CHANGES_LABEL: &str = "Changes";
 
 fn port_label(p: u16) -> String {
     format!("localhost:{p}")
+}
+
+/// The ports to show, in order. A shared one always stays, also while its server is off.
+/// `all_fit`: false when there is no room for every button: the shared ones come first then.
+fn port_list(ports: &[u16], shared: &[u16], all_fit: bool) -> Vec<u16> {
+    let mut list: Vec<u16> = ports.iter().chain(shared).copied().collect();
+    list.sort_unstable();
+    list.dedup();
+    if !all_fit || list.len() > MAX_PORTS {
+        list.sort_by_key(|p| !shared.contains(p));
+    }
+    list
 }
 
 impl App {
@@ -65,17 +82,34 @@ impl App {
         let mic = Rect::new(x0, y, ch, ch);
         let pad = self.s(8.0);
         let w = pad + self.s(14.0) + self.s(6.0) + g.measure(RICH_LABEL, &g.ui_small) + self.s(8.0) + g.measure(RICH_KEYS, &g.ui_small) + pad;
-        let rich = Rect::new(mic.right() + self.s(6.0), y, w.round(), ch);
+        let mut rich = Rect::new(mic.right() + self.s(6.0), y, w.round(), ch);
         let name = self.folder_label(id);
         let fw = pad + self.s(14.0) + self.s(6.0) + g.measure(&name, &g.ui_small) + pad;
-        let folder = Rect::new(rich.right() + self.s(6.0), y, fw.round().min((r.right() - rich.right() - self.s(16.0)).max(0.0)), ch);
+        // A shared port must be seen: it gets its room before the folder and "Changes" do.
+        let shared: Vec<u16> = self.shares.iter().filter(|s| s.pane == id).map(|s| s.port).collect();
+        let need = |small: bool| shared.iter().map(|p| self.port_widths(*p, small).0 + self.s(6.0)).sum::<f32>();
+        let mut free = r.right() - rich.right() - self.s(16.0);
+        if !shared.is_empty() && need(true) > free {
+            // Then "Rich input" goes without its keys.
+            let keys = (g.measure(RICH_KEYS, &g.ui_small) + self.s(8.0)).round();
+            rich.w -= keys;
+            free += keys;
+        }
+        let free = free.max(0.0);
+        let small = need(false) > free;
+        let kept = need(small);
+        let mut folder = Rect::new(rich.right() + self.s(6.0), y, fw.round().min((free - kept).max(0.0)), ch);
+        if !shared.is_empty() && folder.w <= self.s(40.0) {
+            // Not drawn this narrow, so it takes no room.
+            folder.w = 0.0;
+        }
         // The next chips only when they fit whole.
-        let mut x = folder.right() + self.s(6.0);
+        let mut x = if folder.w > 0.0 { folder.right() + self.s(6.0) } else { folder.x };
         let room = |x: f32, w: f32| x + w <= r.right() - self.s(10.0);
         let mut changes = Rect::new(x, y, 0.0, ch);
         if self.pane_repo(id).is_some() {
             let w = (pad + self.s(12.0) + self.s(6.0) + g.measure(CHANGES_LABEL, &g.ui_small) + pad).round();
-            if room(x, w) {
+            if room(x, w + kept) {
                 changes.w = w;
                 x += w + self.s(6.0);
             }
@@ -83,16 +117,35 @@ impl App {
         let mut ports = [(Rect::default(), 0u16); MAX_PORTS];
         let mut n_ports = 0;
         let list = self.panes.get(&id).filter(|p| p.live.is_some()).map(|p| p.stats.ports.clone()).unwrap_or_default();
+        let mut share = [Rect::default(); MAX_PORTS];
+        let wide = |l: &[u16]| l.iter().map(|p| self.port_widths(*p, small).0 + self.s(6.0)).sum::<f32>() - self.s(6.0);
+        let in_order = port_list(&list, &shared, true);
+        let list = if room(x, wide(&in_order)) { in_order } else { port_list(&list, &shared, false) };
         for p in list.into_iter().take(MAX_PORTS) {
-            let w = (pad + self.s(12.0) + g.measure(&port_label(p), &g.ui_small) + self.s(5.0) + self.s(12.0) + pad / 2.0).round();
-            if !room(x, w) {
+            let (w, end) = self.port_widths(p, small);
+            if !room(x, w) || small && !shared.contains(&p) {
                 break;
             }
-            ports[n_ports] = (Rect::new(x, y, w, ch), p);
+            let r = Rect::new(x, y, w, ch);
+            ports[n_ports] = (r, p);
+            share[n_ports] = Rect::new(r.right() - end, y, end, ch);
             n_ports += 1;
             x += w + self.s(6.0);
         }
-        ToolHit { id, rect, mic, rich, folder, changes, ports, n_ports }
+        ToolHit { id, rect, mic, rich, folder, changes, ports, share, small, n_ports }
+    }
+
+    /// How wide the button of a port is, and how wide its share end is.
+    fn port_widths(&self, p: u16, small: bool) -> (f32, f32) {
+        let g = &self.gfx;
+        if small {
+            let end = self.s(24.0).round();
+            return ((self.s(24.0) + g.measure(&format!(":{p}"), &g.ui_small)).round() + end, end);
+        }
+        let word = self.share_of(p).map_or("", crate::sharecard::chip_word);
+        let end = if word.is_empty() { self.s(24.0) } else { self.s(24.0) + g.measure(word, &g.ui_small) + self.s(6.0) }.round();
+        let front = self.s(8.0) + self.s(12.0) + g.measure(&port_label(p), &g.ui_small) + self.s(5.0) + self.s(12.0) + self.s(4.0);
+        (front.round() + end, end)
     }
 
     /// The folder button's text: the last part of the tab's folder ("Classpulse").
@@ -130,9 +183,12 @@ impl App {
         } else if t.changes.contains(x, y) {
             self.open_diff_view(t.id);
             return true;
+        } else if let Some(i) = (0..t.n_ports).find(|i| t.share[*i].contains(x, y)) {
+            self.share_open(t.id, t.ports[i].1, false);
+            return true;
         } else if let Some((_, p)) = t.ports[..t.n_ports].iter().find(|(r, _)| r.contains(x, y)) {
             let p = *p;
-            crate::win::shell_open(&format!("http://localhost:{p}/"));
+            self.share_browse(&format!("http://localhost:{p}/"));
             self.show_toast(format!("Opening localhost:{p} in your browser."));
             return true;
         }
@@ -203,7 +259,7 @@ impl App {
     }
 
     /// The hover key of a toolbar button (fade.rs): 1 mic, 2 Rich input, 3 folder,
-    /// 4 Changes, 5.. ports.
+    /// 4 Changes, 5.. ports, then the share end of each port.
     pub fn tool_key(id: u64, slot: u64) -> u64 {
         5 << 40 | id << 8 | slot
     }
@@ -219,6 +275,8 @@ impl App {
             3
         } else if t.changes.w > 0.0 && t.changes.contains(x, y) {
             4
+        } else if let Some(i) = (0..t.n_ports).find(|i| t.share[*i].contains(x, y)) {
+            (5 + MAX_PORTS + i) as u64
         } else if let Some(i) = t.ports[..t.n_ports].iter().position(|(r, _)| r.contains(x, y)) {
             5 + i as u64
         } else {
@@ -257,7 +315,9 @@ impl App {
             let lw = g.measure(RICH_LABEL, &g.ui_small);
             g.text(RICH_LABEL, &g.ui_small, Rect::new(tx, t.rich.y, lw + 2.0, t.rich.h), fg);
             let kx = tx + lw + self.s(8.0);
-            g.text(RICH_KEYS, &g.ui_small, Rect::new(kx, t.rich.y, t.rich.right() - kx, t.rich.h), TEXT_DIM.mix(BG, 0.25));
+            if t.rich.right() - kx > self.s(20.0) {
+                g.text(RICH_KEYS, &g.ui_small, Rect::new(kx, t.rich.y, t.rich.right() - kx, t.rich.h), TEXT_DIM.mix(BG, 0.25));
+            }
 
             // Folder: a folder icon and the folder's name.
             if t.folder.w > self.s(40.0) {
@@ -292,19 +352,57 @@ impl App {
                 g.text(CHANGES_LABEL, &g.ui_small, Rect::new(tx, c.y, c.right() - tx, c.h), fg);
             }
 
-            // Ports: a green dot, "localhost:3000" and an arrow (opens the browser).
+            // Ports: a green dot, "localhost:3000" and an arrow (opens the browser). Then the
+            // share end: an icon, and once it is shared who can open it, on a soft light.
             for (k, (pr, p)) in t.ports[..t.n_ports].iter().enumerate() {
+                let end = t.share[k];
+                let e = lit(t.id, (5 + MAX_PORTS + k) as u64);
+                let shared = self.share_of(*p);
                 let f = lit(t.id, 5 + k as u64);
-                g.round(*pr, r, chip_fill(f), 1.0);
+                g.round(*pr, r, chip_fill(f.max(e)), 1.0);
                 let fg = TEXT_DIM.mix(TEXT, f);
                 let dot = self.s(3.0);
-                g.circle(pr.x + pad + dot, pr.cy(), dot, GREEN);
+                let off = shared.is_some_and(|s| s.gone.is_some());
+                g.circle(pr.x + pad + dot, pr.cy(), dot, if off { TEXT_DIM } else { GREEN });
                 let tx = pr.x + pad + self.s(12.0);
-                let label = port_label(*p);
+                let label = if t.small { format!(":{p}") } else { port_label(*p) };
                 let lw = g.measure(&label, &g.ui_small);
                 g.text(&label, &g.ui_small, Rect::new(tx, pr.y, lw + 2.0, pr.h), fg);
-                g.text(crate::linkmenu::I_OPEN_SMALL, &g.icons_small, Rect::new(tx + lw + self.s(5.0), pr.y, self.s(11.0), pr.h), fg);
+                if !t.small {
+                    g.text(crate::linkmenu::I_OPEN_SMALL, &g.icons_small, Rect::new(tx + lw + self.s(5.0), pr.y, self.s(11.0), pr.h), fg);
+                }
+
+                let (icon, tint) = shared.map_or((crate::sharecard::I_SHARE, LINK_HOVER), crate::sharecard::look);
+                let word = shared.filter(|_| !t.small).map_or("", crate::sharecard::chip_word);
+                let on = shared.is_some_and(|s| s.url().is_some());
+                let open = self.ui.share.card_for(*p).is_some_and(|c| c.pane == t.id);
+                let col = if on || icon == crate::sharecard::I_WARN { tint.mix(HEAD_TEXT, 0.15 + 0.35 * e) } else { TEXT_DIM.mix(TEXT, if open { 1.0 } else { e }) };
+                if on {
+                    g.blend(end, r, (tint, 0.20), (tint, 0.08), 1.0);
+                } else if e > 0.0 || open {
+                    g.round(end, r, HEAD_TEXT, 0.07 * if open { 1.0 } else { e });
+                }
+                crate::sharecard::icon(g, icon, true, Rect::new(end.x + self.s(6.0), end.y, self.s(12.0), end.h), col);
+                if !word.is_empty() {
+                    g.text(word, &g.ui_small, Rect::new(end.x + self.s(23.0), end.y, end.w - self.s(24.0), end.h), col);
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_port_always_has_its_button() {
+        assert_eq!(port_list(&[3000, 5173], &[], true), [3000, 5173]);
+        // Its server is off for a moment (a restart).
+        assert_eq!(port_list(&[], &[3000], true), [3000]);
+        assert_eq!(port_list(&[3000, 5173], &[5173], true), [3000, 5173]);
+        // No room for all, or too many: the shared one comes first.
+        assert_eq!(port_list(&[3000, 5173], &[5173], false), [5173, 3000]);
+        assert_eq!(port_list(&[1, 2, 3, 4, 5], &[5], true), [5, 1, 2, 3, 4]);
     }
 }

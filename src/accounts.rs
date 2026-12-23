@@ -557,15 +557,11 @@ impl App {
 
     // ---------------- menus ----------------
 
-    fn menu_name(&self, i: usize) -> String {
-        self.accounts[i].name.replace('&', "&&")
-    }
-
     /// "Label ▸ Main, Work…" with ids `base` + account number. `mark`: say "(now)" at this one.
     fn pick_menu(&self, label: &str, base: u32, skip: Option<usize>, mark: Option<usize>) -> Vec<(u32, String)> {
         let mut items = vec![(SUB_START, label.to_string())];
         for i in (0..self.accounts.len()).filter(|i| Some(*i) != skip) {
-            items.push((base + i as u32, if mark == Some(i) { format!("{}   (now)", self.menu_name(i)) } else { self.menu_name(i) }));
+            items.push((base + i as u32, if mark == Some(i) { format!("{}   (now)", self.accounts[i].name) } else { self.accounts[i].name.clone() }));
         }
         items.push((SUB_END, String::new()));
         items
@@ -580,7 +576,7 @@ impl App {
         items.push((SUB_START, "Accounts".into()));
         for i in 0..self.accounts.len() {
             let base = BLOCK + i as u32 * 100;
-            items.push((SUB_START, self.menu_name(i)));
+            items.push((SUB_START, self.accounts[i].name.clone()));
             items.push((base + NEW_CHAT, "New chat".into()));
             items.push((base + RENAME, "Rename…".into()));
             items.push((SUB_START, "Colour".into()));
@@ -651,13 +647,38 @@ impl App {
         let mut items = vec![(0, String::new())];
         if let Some(p) = self.chat_pane(i) {
             if let Some(sw) = &p.hand_to {
-                items.push((STAY, format!("Stay with {} (don't switch to {})", self.account_name(&p.account), self.account_name(&sw.to)).replace('&', "&&")));
+                items.push((STAY, format!("Stay with {} (don't switch to {})", self.account_name(&p.account), self.account_name(&sw.to))));
             } else if self.chat_of(p.id).is_some() {
                 items.extend(self.pick_menu("Continue with account", CONTINUE, self.account_ix(&p.account), None));
             }
         }
         items.extend(self.pick_menu("New chat with account", NEW_WITH, None, None));
         items
+    }
+
+    /// The picture for a line that stands for an account, or does something with them.
+    pub fn account_ink(&self, cmd: u32) -> Option<crate::menu::Ink> {
+        use crate::menu::Ink;
+        let colour = |k: u32| self.accounts.get(k as usize).map_or(Ink::None, |a| Ink::Color(a.color));
+        Some(match cmd {
+            STAY => Ink::Glyph('\u{E77B}'),
+            c if c >= DEFAULT => colour(c - DEFAULT),
+            c if c >= CONTINUE => colour(c - CONTINUE),
+            c if c >= NEW_WITH => colour(c - NEW_WITH),
+            c if c >= BLOCK => match (c - BLOCK) % 100 {
+                NEW_CHAT => Ink::Glyph('\u{E8BD}'),
+                RENAME => Ink::Glyph('\u{E8AC}'),
+                REMOVE => Ink::Glyph('\u{E74D}'),
+                _ => Ink::None,
+            },
+            ADD => Ink::Glyph('\u{E710}'),
+            c if c >= CHROME_BASE => match (c - CHROME_BASE) % 100 {
+                1 => Ink::Glyph('\u{E8A7}'),
+                2 => Ink::Glyph('\u{E897}'),
+                _ => Ink::None,
+            },
+            _ => return None,
+        })
     }
 
     pub fn tab_account_pick(&mut self, i: usize, cmd: u32) {
@@ -1424,21 +1445,6 @@ mod tests {
         add_env(&mut env, "C:\\x\\.claude-work", true);
         assert_eq!(env["CLAUDE_CONFIG_DIR"], "C:\\x\\.claude-work");
         assert_eq!(env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"], "1");
-    }
-
-    #[test]
-    fn the_accounts_menu_is_three_deep() {
-        use windows::Win32::UI::WindowsAndMessaging::{DestroyMenu, GetMenuItemCount, GetSubMenu};
-        let sub = |l: &str| (SUB_START, l.to_string());
-        let end = || (SUB_END, String::new());
-        let items = [sub("Accounts"), sub("Main"), (BLOCK + 1, "New chat".into()), sub("Colour"), (BLOCK + COLOR, "Violet".into()), end(), end(), (0, String::new()), (ADD, "Add account…".into()), end()];
-        unsafe {
-            let m = crate::build_menu(&items).unwrap();
-            let accounts = GetSubMenu(m, 0);
-            let main = GetSubMenu(accounts, 0);
-            assert_eq!((GetMenuItemCount(Some(m)), GetMenuItemCount(Some(accounts)), GetMenuItemCount(Some(main)), GetMenuItemCount(Some(GetSubMenu(main, 1)))), (1, 3, 2, 1));
-            let _ = DestroyMenu(m);
-        }
     }
 
     #[test]

@@ -27,7 +27,7 @@ Light and fast (low RAM and CPU, ~1-2 ms frames, nothing running while idle), ma
 ## Capabilities and Constraints
 
 - Tabs (sleep / wake, rename, split panes), a toolbar under each tab (mic, Rich input, folder, Changes, dev server ports), a RAM meter.
-- Claude chat look (chat.rs), link hover + dropdown (linkmenu.rs), old chat finder (finder.rs), diff viewer (diffview.rs).
+- Claude chat look (chat.rs), menus (menu.rs), link hover (linkmenu.rs), old chat finder (finder.rs), diff viewer (diffview.rs).
 - Drawing is Direct2D/DirectWrite on the UI thread; text rows are cached by content.
 - **Binding:** no speed loss from design work: frames stay around 1-2 ms, RAM stays low, nothing animates or redraws while idle.
 - **Binding:** motion is calm: smooth glides, soft deceleration, 240-320 ms for movement, ~180 ms for colour/opacity; no scale pops, springs, bounces or tilts.

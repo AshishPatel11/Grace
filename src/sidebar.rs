@@ -519,8 +519,12 @@ impl App {
         }
         let n = tabs.len();
         let tabs = format!("{n} tab{}", if n == 1 { "" } else { "s" });
-        let branch = self.side.branches.iter().find(|(p, _)| crate::projects::same(p, root)).map(|(_, b)| b);
-        branch.cloned().unwrap_or(tabs)
+        self.project_branch(root).unwrap_or(tabs)
+    }
+
+    /// The git branch a project is on.
+    pub fn project_branch(&self, root: &str) -> Option<String> {
+        self.side.branches.iter().find(|(p, _)| crate::projects::same(p, root)).map(|(_, b)| b.clone())
     }
 
     /// Each open project's place in the sidebar: (folder, top, height), headers and rows.
@@ -780,6 +784,12 @@ impl App {
 
     /// The second line of a tab's row: what it is doing, in words.
     pub fn tab_says(&self, i: usize) -> String {
+        // An open door comes first: the tab's own toolbar is not in sight from another tab.
+        if self.tab_mark(i) != Mark::Asking {
+            if let Some(say) = self.shared_word(|pane| self.tab_of(pane) == Some(i)) {
+                return say.into();
+            }
+        }
         let (m, since) = self.tabs[i].mark;
         let age = long_age(since.elapsed().as_secs());
         let with = |word: &str, age: String| if age.is_empty() { word.to_string() } else { age };
@@ -835,11 +845,16 @@ impl App {
         self.paint_app_icon(root, r, 0.0, a);
     }
 
+    /// The letter on a project's icon.
+    pub fn project_letter(&self, root: &str) -> String {
+        self.project_label(root).chars().find(|c| c.is_alphanumeric()).map_or("·".into(), |c| c.to_uppercase().to_string())
+    }
+
     /// The same; `b` = 1 is the bigger one of the project you are in.
     fn paint_app_icon(&self, root: &str, r: Rect, b: f32, a: f32) {
         let g = &self.gfx;
         let k = self.project_skin(root);
-        let letter = self.project_label(root).chars().find(|c| c.is_alphanumeric()).map_or("·".into(), |c| c.to_uppercase().to_string());
+        let letter = self.project_letter(root);
         let small = r.w < 22.0 * g.scale;
         let look = IconLook { plate: k.icon, letter: WHITE };
         // While it grows, the small picture goes over into the big one.

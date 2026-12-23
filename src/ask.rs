@@ -32,9 +32,8 @@ impl App {
                 if !self.panes.get(&p).is_some_and(|x| x.live.is_some() && x.is_claude()) {
                     continue;
                 }
-                let here = if p == id { "   (this tab)" } else { "" };
-                // "&" would underline the next letter in a Windows menu.
-                let label = format!("{}  {}{here}", ti + 1, self.tab_title(ti).replace('&', "&&"));
+                let here = if p == id { "\tthis tab" } else { "" };
+                let label = format!("{}  {}{here}", ti + 1, self.tab_title(ti));
                 items.push((ASK_BASE + targets.len() as u32, label));
                 targets.push(p);
             }

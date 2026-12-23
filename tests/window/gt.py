@@ -13,12 +13,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-OUT = Path(tempfile.gettempdir()).resolve() / "grace-window-tests"
+# Two runs at the same time need different GT_RUN, or they close each other's windows.
+RUN = os.environ.get("GT_RUN", "")
+OUT = Path(tempfile.gettempdir()).resolve() / f"grace-window-tests{RUN}"
 NAME = os.environ.setdefault("GT_NAME", "main")
 ROOT = OUT / NAME
 EXE = Path(os.environ.get("GT_EXE") or REPO / "target" / "release" / "grace.exe")
 SHOTS = OUT / "shots" / NAME
-USER = "gt-" + NAME
+USER = f"gt{RUN}-{NAME}"
 CLAUDE = ROOT / "claude"
 u, g = ctypes.windll.user32, ctypes.windll.gdi32
 u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -41,9 +43,9 @@ u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wint
 u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 
 
-def stand_in(source):
+def stand_in(source, name="claude"):
     """Builds a stand-in for claude.exe (each in its own folder, the name must be claude.exe)."""
-    src, exe = HERE / f"{source}.rs", OUT / source / "claude.exe"
+    src, exe = HERE / f"{source}.rs", OUT / source / f"{name}.exe"
     if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
         exe.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["rustc", "-O", "--edition", "2021", "-o", str(exe), str(src)], check=True)
@@ -121,16 +123,23 @@ def settings():
     assert "fake_claude" in cfg.read_text(encoding="utf-8"), "the stand-in Claude is not set"
 
 
+def launch(*args):
+    """The only way a test may start Grace. When it finds CLAUDECODE (a test that Claude runs has
+    it), it goes back to the user's own variables: then it would use the real settings and the
+    real Claude. So no CLAUDE variable goes along."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    env.update(APPDATA=str(ROOT / "appdata"), CLAUDE_CONFIG_DIR=str(CLAUDE), USERNAME=USER)
+    return subprocess.Popen([str(EXE), "--dev", *args], env=env, cwd=str(ROOT))
+
+
 def start(width=1280, height=780):
     if hwnd():
         raise SystemExit("a test copy already runs")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
     (ROOT / "appdata").mkdir(parents=True, exist_ok=True)
     (CLAUDE / "sessions").mkdir(parents=True, exist_ok=True)
-    env.update(APPDATA=str(ROOT / "appdata"), CLAUDE_CONFIG_DIR=str(CLAUDE), USERNAME=USER)
     settings()
     projects()
-    p = subprocess.Popen([str(EXE), "--dev"], env=env, cwd=str(ROOT))
+    p = launch()
     (ROOT / "pid").write_text(str(p.pid))
     for _ in range(100):
         if hwnd():

@@ -65,11 +65,13 @@ Nobody has tried these with two real logins yet. Everything was tested with stan
    signed in to that account. Then `/chrome` in one chat of each, and both open example.com at
    the same time. **Never tell the user to sign out of the extension in a profile they use:**
    that deletes its saved shortcuts and scheduled tasks.
+4. Sharing a dev server with a link: install the tool from the card, sign in, open the link on a
+   phone. Private first, then "Anyone with the link", then Stop: the link must be dead.
 
 ## Then: the next features
 
-`docs/HARNESS_PLAN.md`, section "Later", best first. Number 1 is comments on lines in the
-Changes view, all sent to Claude at once. Ask the user before starting a big one.
+`docs/HARNESS_PLAN.md`, section "Next: the big ones", best first. The older, smaller ideas were
+turned down as too basic. Ask the user before starting a big one.
 
 ## Promises to the user (do not break them)
 
@@ -108,10 +110,16 @@ The user wants it premium and calm, like Apple's own apps.
 | `src/filefind.rs` | Ctrl+P |
 | `src/accounts.rs` | Accounts, and moving a chat to another one |
 | `src/chrome.rs` | A Chrome profile for each account |
+| `src/share.rs`, `src/sharecard.rs` | Sharing a dev server with a link (Microsoft's dev tunnels), and its card |
+| `src/saver.rs` | Keeps the open tabs on disk while Grace runs. Only one Grace writes |
+| `src/menu.rs` | Every menu. The code that knows the actions writes plain lines (`Deferred::Menu`); this turns them into a card |
 | `src/gfx.rs` | Drawing: `glow`, `lit_edge`, `app_icon` (cached picture), `grain` (hides rings in dark blends) |
 
 Good to know:
 
+- A test starts Grace only with `gt.start()` or `gt.launch()`. Started any other way from inside
+  Claude, it uses the real settings and the real Claude.
+- A program that ends is reported with its process id: its pane can run another one by then.
 - An account is a folder (`CLAUDE_CONFIG_DIR`). Extra accounts share the chats, skills, agents and
   commands through folder links. Only a short list of harmless settings is copied (`COPIED`).
   Hooks, plugins, the status line and keys are left out on purpose.
@@ -123,7 +131,7 @@ Good to know:
 
 ## Tests
 
-- `cargo test`: 143 tests.
+- `cargo test`: 160 tests.
 - `python tests/window/run_all.py`: real windows, driven through the test copy's pipe. Needs
   Python 3 with Pillow (`pip install pillow`), and a release build. See `tests/window/README.md`.
 

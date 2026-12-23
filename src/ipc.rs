@@ -9,11 +9,11 @@
 //! `tab` is 1-based, like the Ctrl+1..9 shortcuts. Leave it out for the active tab.
 
 use std::io::{Read, Write};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use windows::core::HSTRING;
-use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteFile, PIPE_ACCESS_DUPLEX};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
@@ -51,13 +51,11 @@ pub fn start_server(tx: Sender<AppEvent>) {
     }
 }
 
-/// Answer requests on one pipe name, one client at a time, forever.
-fn serve(name: &str, tx: Sender<AppEvent>) {
-    let name = HSTRING::from(name);
+fn new_pipe(name: &HSTRING) -> HANDLE {
     loop {
         let h = unsafe {
             CreateNamedPipeW(
-                &name,
+                name,
                 PIPE_ACCESS_DUPLEX,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 255,
@@ -67,12 +65,25 @@ fn serve(name: &str, tx: Sender<AppEvent>) {
                 None,
             )
         };
-        if h == INVALID_HANDLE_VALUE || h.is_invalid() {
-            std::thread::sleep(Duration::from_secs(2));
-            continue;
+        if !h.is_invalid() {
+            return h;
         }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Answer requests on one pipe name, one client at a time, forever.
+fn serve(name: &str, tx: Sender<AppEvent>) {
+    let name = HSTRING::from(name);
+    let mut next = new_pipe(&name);
+    loop {
+        let h = next;
         unsafe {
             let _ = ConnectNamedPipe(h, None);
+        }
+        // The next one waits already, so a client never finds no pipe while Grace runs.
+        next = new_pipe(&name);
+        unsafe {
             let mut data = Vec::new();
             let mut buf = [0u8; 4096];
             loop {
@@ -93,8 +104,15 @@ fn serve(name: &str, tx: Sender<AppEvent>) {
                         return;
                     }
                     wake();
-                    rrx.recv_timeout(Duration::from_secs(5))
-                        .unwrap_or_else(|_| r#"{"ok":false,"error":"timeout"}"#.into())
+                    match rrx.recv_timeout(Duration::from_secs(5)) {
+                        Ok(answer) => answer,
+                        Err(RecvTimeoutError::Timeout) => r#"{"ok":false,"error":"timeout"}"#.into(),
+                        // Grace is closing. No answer: a new one that asks then starts by itself.
+                        Err(RecvTimeoutError::Disconnected) => {
+                            let _ = CloseHandle(h);
+                            continue;
+                        }
+                    }
                 }
                 Err(e) => format!(r#"{{"ok":false,"error":"bad json: {}"}}"#, e.to_string().replace('"', "'")),
             };
@@ -108,25 +126,69 @@ fn serve(name: &str, tx: Sender<AppEvent>) {
     }
 }
 
-/// Send one request to a running Grace. None if it is not running.
-pub fn send(json: &str) -> Option<String> {
-    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(pipe_name()).ok()?;
-    f.write_all(json.trim().as_bytes()).ok()?;
-    f.write_all(b"\n").ok()?;
-    f.flush().ok()?;
-    let mut out = String::new();
+/// What came of a request to another Grace.
+#[derive(Debug, PartialEq)]
+pub enum Sent {
+    Answer(String),
+    /// No Grace runs.
+    Nobody,
+    /// It ended before it answered, or its pipe is busy: ask again in a moment.
+    NoAnswer,
+}
+
+pub fn ask(json: &str) -> Sent {
+    ask_at(&pipe_name(), json)
+}
+
+fn ask_at(pipe: &str, json: &str) -> Sent {
+    let mut f = match std::fs::OpenOptions::new().read(true).write(true).open(pipe) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Sent::Nobody,
+        Err(_) => return Sent::NoAnswer,
+    };
+    if f.write_all(format!("{}\n", json.trim()).as_bytes()).is_err() {
+        return Sent::NoAnswer;
+    }
+    let mut out = Vec::new();
     let mut buf = [0u8; 65536];
-    loop {
+    while !out.ends_with(b"\n") {
         match f.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                out.push_str(&String::from_utf8_lossy(&buf[..n]));
-                if out.ends_with('\n') {
-                    break;
-                }
-            }
-            Err(_) => break,
+            Ok(n) if n > 0 => out.extend_from_slice(&buf[..n]),
+            _ => break,
         }
     }
-    Some(out.trim().to_string())
+    match String::from_utf8_lossy(&out).trim() {
+        "" => Sent::NoAnswer,
+        s => Sent::Answer(s.to_string()),
+    }
+}
+
+/// Send one request to a running Grace. None if it is not running.
+pub fn send(json: &str) -> Option<String> {
+    match ask(json) {
+        Sent::Answer(s) => Some(s),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grace_that_ends_is_no_answer() {
+        let name = format!(r"\\.\pipe\grace-test-{}", std::process::id());
+        assert_eq!(ask_at(&name, "{}"), Sent::Nobody);
+        let h = new_pipe(&HSTRING::from(&name)).0 as usize;
+        let t = std::thread::spawn(move || unsafe {
+            // It takes the request and goes away.
+            let h = HANDLE(h as *mut _);
+            let _ = ConnectNamedPipe(h, None);
+            let _ = ReadFile(h, Some(&mut [0u8; 64]), Some(&mut 0), None);
+            let _ = CloseHandle(h);
+        });
+        assert_eq!(ask_at(&name, "{}"), Sent::NoAnswer);
+        t.join().unwrap();
+        assert_eq!(ask_at(&name, "{}"), Sent::Nobody);
+    }
 }

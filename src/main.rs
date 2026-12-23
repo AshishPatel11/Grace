@@ -10,12 +10,15 @@ mod changes;
 mod chat;
 mod chrome;
 mod selmem;
+mod share;
+mod sharecard;
 mod compose;
 mod composebox;
 mod config;
 mod fade;
 mod titlebar;
 mod linkmenu;
+mod menu;
 mod diffview;
 mod filefind;
 mod filetext;
@@ -34,6 +37,7 @@ mod preview;
 mod procmon;
 mod projects;
 mod render;
+mod saver;
 mod sidebar;
 mod syntax;
 mod theme;
@@ -47,7 +51,7 @@ mod win;
 use std::cell::RefCell;
 use std::io::Write;
 
-use windows::core::{w, HSTRING, PCWSTR};
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, ScreenToClient, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -79,6 +83,36 @@ fn class() -> PCWSTR {
     if dev() { w!("GraceDevWindow") } else { w!("GraceWindow") }
 }
 
+/// Gives the request to the Grace that runs already. False: none runs, so this one starts.
+///
+/// The other one can be on its way out (you closed Grace and start it again at once) or not be
+/// ready yet (two starts at the same moment). Then this waits: only one Grace has the tabs.
+fn hand_over(req: &str) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        match ipc::ask(req) {
+            ipc::Sent::Answer(_) => {
+                // The test copy never comes to the front.
+                if !dev() {
+                    unsafe {
+                        if let Ok(h) = FindWindowW(class(), PCWSTR::null()) {
+                            if IsIconic(h).as_bool() {
+                                let _ = ShowWindow(h, SW_RESTORE);
+                            }
+                            let _ = SetForegroundWindow(h);
+                        }
+                    }
+                }
+                return true;
+            }
+            ipc::Sent::Nobody if saver::only_one() => return false,
+            _ => std::thread::sleep(std::time::Duration::from_millis(40)),
+        }
+    }
+    log("another Grace runs but does not answer: starting anyway");
+    false
+}
+
 pub fn log(msg: &str) {
     let path = config::data_dir().join("grace.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -96,18 +130,15 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
-/// Menus and yes/no boxes run their own message loop, so they must run
+/// Yes/no boxes and the folder picker run their own message loop, so they must run
 /// while nobody holds the app.
 fn run_deferred(hwnd: HWND) {
     loop {
         let Some(Some(d)) = with_app(|a| a.pending.pop()) else { return };
         match d {
-            Deferred::Menu { items, x, y, ctx } => unsafe {
-                let Some(menu) = build_menu(&items) else { continue };
-                let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, None, hwnd, None);
-                let _ = DestroyMenu(menu);
-                with_app(|a| a.menu_command(ctx, cmd.0 as u32));
-            },
+            Deferred::Menu { items, x, y, ctx } => {
+                with_app(|a| a.open_menu(items, x, y, ctx));
+            }
             Deferred::Confirm { text, then } => {
                 let yes = win::confirm(hwnd, &text, "Grace");
                 with_app(|a| a.after_confirm(then, yes));
@@ -158,6 +189,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
+    match msg {
+        // An open menu closes when you grab the window's border, and has no place any more
+        // when the window changes its size.
+        WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN => {
+            with_app(|a| a.close_menu());
+        }
+        WM_SIZE | WM_DPICHANGED => {
+            with_app(|a| a.drop_menu());
+        }
+        _ => {}
+    }
     match msg {
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
@@ -270,6 +312,11 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> 
             // A stop the speech engine has not answered yet: free the mic if it is late.
             let _ = KillTimer(Some(hwnd), voice::TIMER_VOICE);
             with_app(|a| a.voice_watchdog());
+            Some(0)
+        }
+        WM_TIMER if wp.0 == menu::TIMER_MENU => {
+            let _ = KillTimer(Some(hwnd), menu::TIMER_MENU);
+            with_app(|a| a.menu_tick());
             Some(0)
         }
         WM_TIMER if wp.0 == app::TIMER_ANIM => {
@@ -448,10 +495,20 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> 
             Some(0)
         }
         WM_CLOSE => {
-            let ok = with_app(|a| a.on_close()).unwrap_or(true);
+            // Busy with something else right now: do not close without saving the tabs.
+            let ok = with_app(|a| a.on_close()).unwrap_or(false);
             if ok {
                 let _ = DestroyWindow(hwnd);
             }
+            Some(0)
+        }
+        // Windows wants to shut down or sign you out: it ends Grace without closing the window.
+        WM_QUERYENDSESSION => {
+            with_app(|a| a.save_for_shutdown(true));
+            Some(1)
+        }
+        WM_ENDSESSION => {
+            with_app(|a| a.save_for_shutdown(wp.0 != 0));
             Some(0)
         }
         WM_DESTROY => {
@@ -585,24 +642,13 @@ fn main() {
 
     // Only one window: a second launch opens a new tab in the first one.
     let here = std::env::current_dir().ok().map(|d| d.to_string_lossy().to_string());
-    if let Some(h) = unsafe { FindWindowW(class(), PCWSTR::null()) }.ok() {
-        let req = match (&resume, &file) {
-            (Some(id), _) => serde_json::json!({"cmd": "new_tab", "resume": id, "cwd": here}).to_string(),
-            (_, Some((path, line))) => serde_json::json!({"cmd": "open_file", "path": path, "line": line}).to_string(),
-            _ => serde_json::json!({"cmd": "new_tab", "cwd": here}).to_string(),
-        };
-        if ipc::send(&req).is_some() {
-            if dev() {
-                return; // the test copy never comes to the front
-            }
-            unsafe {
-                if IsIconic(h).as_bool() {
-                    let _ = ShowWindow(h, SW_RESTORE);
-                }
-                let _ = SetForegroundWindow(h);
-            }
-            return;
-        }
+    let req = match (&resume, &file) {
+        (Some(id), _) => serde_json::json!({"cmd": "new_tab", "resume": id, "cwd": here}).to_string(),
+        (_, Some((path, line))) => serde_json::json!({"cmd": "open_file", "path": path, "line": line}).to_string(),
+        _ => serde_json::json!({"cmd": "new_tab", "cwd": here}).to_string(),
+    };
+    if hand_over(&req) {
+        return;
     }
 
     // First start after the rename from PulseTerm: carry the old folders over.
@@ -723,77 +769,5 @@ fn attach_console() {
     }
     unsafe {
         AttachConsole(0xFFFF_FFFF);
-    }
-}
-
-/// Makes a Windows popup menu from (id, label) items. Id 0 is a separator line;
-/// `app::SUB_START` / `app::SUB_END` open and close a submenu named by SUB_START's label.
-fn build_menu(items: &[(u32, String)]) -> Option<HMENU> {
-    unsafe {
-        let menu = CreatePopupMenu().ok()?;
-        // `stack`: the menus being filled; the last one gets the next items.
-        // A submenu is added to its parent when it closes.
-        let mut stack: Vec<(HMENU, String)> = vec![(menu, String::new())];
-        for (id, label) in items {
-            let cur = stack.last().unwrap().0;
-            match *id {
-                0 => {
-                    let _ = AppendMenuW(cur, MF_SEPARATOR, 0, PCWSTR::null());
-                }
-                app::SUB_START => {
-                    if let Ok(sub) = CreatePopupMenu() {
-                        stack.push((sub, label.clone()));
-                    }
-                }
-                app::SUB_END if stack.len() > 1 => {
-                    let (sub, name) = stack.pop().unwrap();
-                    let parent = stack.last().unwrap().0;
-                    let _ = AppendMenuW(parent, MF_POPUP, sub.0 as usize, &HSTRING::from(name.as_str()));
-                }
-                app::SUB_END => {}
-                _ => {
-                    let _ = AppendMenuW(cur, MF_STRING, *id as usize, &HSTRING::from(label.as_str()));
-                }
-            }
-        }
-        // A submenu left open by mistake is still shown.
-        while stack.len() > 1 {
-            let (sub, name) = stack.pop().unwrap();
-            let _ = AppendMenuW(stack.last().unwrap().0, MF_POPUP, sub.0 as usize, &HSTRING::from(name.as_str()));
-        }
-        Some(menu)
-    }
-}
-
-#[cfg(test)]
-mod menu_tests {
-    use super::*;
-
-    #[test]
-    fn submenus_are_nested() {
-        let items = vec![
-            (1, "Rename".to_string()),
-            (app::SUB_START, "Split right with tab".to_string()),
-            (1001, "2  Claude".to_string()),
-            (1002, "3  PowerShell".to_string()),
-            (app::SUB_END, String::new()),
-            (0, String::new()),
-            (6, "Close".to_string()),
-        ];
-        unsafe {
-            let m = build_menu(&items).unwrap();
-            // Rename, the submenu, a separator, Close.
-            assert_eq!(GetMenuItemCount(Some(m)), 4);
-            let sub = GetSubMenu(m, 1);
-            assert!(!sub.is_invalid());
-            assert_eq!(GetMenuItemCount(Some(sub)), 2);
-            assert_eq!(GetMenuItemID(sub, 0), 1001);
-            assert_eq!(GetMenuItemID(sub, 1), 1002);
-            assert_eq!(GetMenuItemID(m, 3), 6);
-            let mut buf = [0u16; 64];
-            let n = GetMenuStringW(m, 1, Some(&mut buf), MF_BYPOSITION);
-            assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "Split right with tab");
-            let _ = DestroyMenu(m);
-        }
     }
 }

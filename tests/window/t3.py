@@ -30,8 +30,8 @@ for i in range(len(tabs())): s(cmd="focus",tab=i+1); fits(f"narrow, tab {i+1}")
 gt.size(1280,780); s(cmd="side",open=True); time.sleep(.4)
 # sleep and close a project: only its own tabs
 i=next(t["index"] for t in tabs() if t["project"]=="storefront"); total=len(tabs()); mine=sum(t["project"]=="storefront" for t in tabs())
-s(cmd="menu_pick",menu="project",tab=i,label="Sleep all its tabs (frees their RAM)"); time.sleep(1.5); st=[(r["title"],r["status"]) for r in s(cmd="side")["rows"] if "tab" in r]
+s(cmd="menu_pick",menu="project",tab=i,label="Sleep all tabs"); time.sleep(1.5); st=[(r["title"],r["status"]) for r in s(cmd="side")["rows"] if "tab" in r]
 check("project sleeps",sum(x[1]=="sleeping" for x in st)>=1,st); gt.shot("c4_sleep")
-m=s(cmd="menu_pick",menu="project",tab=i,label=f"Close its {mine} tabs…"); time.sleep(.4); check("asks first",len(tabs())==total); yes=gt.answer_box(); time.sleep(.4)
+m=s(cmd="menu_pick",menu="project",tab=i,label=f"Close all {mine} tabs…"); time.sleep(.4); check("asks first",len(tabs())==total); yes=gt.answer_box(); time.sleep(.4)
 check("closes its tabs only",yes and len(tabs())==total-mine and all(t["project"]!="storefront" for t in tabs()),(yes,m,len(tabs()),total,mine))
 print(ok,"ok,",len(bad),"failed",bad); gt.stop()

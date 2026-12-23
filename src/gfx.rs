@@ -59,6 +59,8 @@ pub struct Gfx {
     noise: RefCell<Option<ID2D1BitmapBrush>>,
     /// Shapes made once per size (kind, size in quarter pixels), around the point 0,0.
     shapes: RefCell<HashMap<(u8, u32), ID2D1PathGeometry>>,
+    /// The last shape of `boxes`, and its key.
+    code: RefCell<Option<(String, ID2D1PathGeometry)>>,
     /// Round ends for the lines of small icons.
     round_ends: Option<ID2D1StrokeStyle>,
     /// What `shift` set.
@@ -73,6 +75,7 @@ pub struct Gfx {
     pub ui_small_center: IDWriteTextFormat,
     /// The second line under a name, and other quiet words.
     pub ui_sub: IDWriteTextFormat,
+    pub ui_sub_center: IDWriteTextFormat,
     pub ui_sub_bold: IDWriteTextFormat,
     /// The heading of a panel.
     pub ui_title: IDWriteTextFormat,
@@ -84,6 +87,7 @@ pub struct Gfx {
     pub icons: IDWriteTextFormat,
     /// The same at text size, for icons inside a line of small text.
     pub icons_small: IDWriteTextFormat,
+    pub icons_big: IDWriteTextFormat,
     face: IDWriteFontFace,
     pub cell_w: f32,
     pub cell_h: f32,
@@ -219,6 +223,7 @@ impl Gfx {
                 tiles: Default::default(),
                 noise: Default::default(),
                 shapes: Default::default(),
+                code: Default::default(),
                 round_ends,
                 shifted: Cell::new(0.0),
                 coll,
@@ -229,12 +234,14 @@ impl Gfx {
                 ui_center: dummy.clone(),
                 ui_small_center: dummy.clone(),
                 ui_sub: dummy.clone(),
+                ui_sub_center: dummy.clone(),
                 ui_sub_bold: dummy.clone(),
                 ui_title: dummy.clone(),
                 heads: vec![dummy.clone(), dummy.clone()],
                 boxf: dummy.clone(),
                 icons: dummy.clone(),
-                icons_small: dummy,
+                icons_small: dummy.clone(),
+                icons_big: dummy,
                 face,
                 cell_w: 8.0,
                 cell_h: 16.0,
@@ -334,12 +341,14 @@ impl Gfx {
             self.ui_center = self.ui_format(ui_px, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.ui_small_center = self.ui_format(10.5 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, true)?;
             self.ui_sub = self.ui_format(11.5 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, false)?;
+            self.ui_sub_center = self.ui_format(11.5 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.ui_sub_bold = self.ui_format(11.5 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?;
             let big = if self.has_family("Segoe UI Variable Display") { "Segoe UI Variable Display" } else { "Segoe UI" };
             self.ui_title = self.ui_format_in(big, 16.0 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?;
             let icon_font = if self.has_family("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" };
             self.icons = self.ui_format_in(icon_font, 14.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.icons_small = self.ui_format_in(icon_font, 10.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
+            self.icons_big = self.ui_format_in(icon_font, 16.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.heads = vec![
                 self.ui_format(px * 1.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
                 self.ui_format(px * 1.22, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
@@ -1024,6 +1033,54 @@ impl Gfx {
         }
     }
 
+    /// Everything until `end_fade` is drawn see-through (`a` = 1: solid), as one picture.
+    pub fn begin_layer(&self, r: Rect, a: f32) {
+        use std::mem::ManuallyDrop;
+        let Some(rt) = &self.rt else { return };
+        let p = D2D1_LAYER_PARAMETERS {
+            contentBounds: d2r(r),
+            geometricMask: ManuallyDrop::new(None),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_ALIASED,
+            maskTransform: windows_numerics::Matrix3x2::identity(),
+            opacity: a,
+            opacityBrush: ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS_INITIALIZE_FOR_CLEARTYPE,
+        };
+        unsafe { rt.PushLayer(&p, None) };
+    }
+
+    /// Many sharp boxes in one colour (a QR code), with their 0,0 at `at`. They are made into
+    /// one shape the first time a `key` is drawn; only the last shape is kept.
+    pub fn boxes(&self, key: &str, at: (f32, f32), c: Rgb, make: impl FnOnce() -> Vec<Rect>) {
+        use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED};
+        let Some(rt) = &self.rt else { return };
+        let mut kept = self.code.borrow_mut();
+        if kept.as_ref().is_none_or(|(k, _)| k != key) {
+            let made = unsafe {
+                self.d2d.CreatePathGeometry().and_then(|geo| {
+                    let sink = geo.Open()?;
+                    for r in make() {
+                        sink.BeginFigure(Vector2 { X: r.x, Y: r.y }, D2D1_FIGURE_BEGIN_FILLED);
+                        for (x, y) in [(r.right(), r.y), (r.right(), r.bottom()), (r.x, r.bottom())] {
+                            sink.AddLine(Vector2 { X: x, Y: y });
+                        }
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    }
+                    sink.Close()?;
+                    Ok(geo)
+                })
+            };
+            let Ok(geo) = made else { return };
+            *kept = Some((key.to_string(), geo));
+        }
+        let Some((_, geo)) = kept.as_ref() else { return };
+        unsafe {
+            rt.SetTransform(&windows_numerics::Matrix3x2::translation(self.shifted.get() + at.0, at.1));
+            rt.FillGeometry(geo, self.brush(c, 1.0), None);
+            rt.SetTransform(&windows_numerics::Matrix3x2::translation(self.shifted.get(), 0.0));
+        }
+    }
+
     /// What is drawn until `end_fade` gets fainter towards the top and the bottom of `r`,
     /// over these heights (0 = a plain cut), whatever is behind it.
     pub fn begin_fade(&self, r: Rect, top: f32, bottom: f32) {
@@ -1048,6 +1105,22 @@ impl Gfx {
             rt.PushLayer(&p, None);
             ManuallyDrop::drop(&mut p.opacityBrush);
         }
+    }
+
+    /// Everything drawn until `end_fade` is see-through as a whole (`a` = 1 is solid).
+    pub fn begin_ghost(&self, r: Rect, a: f32) {
+        use std::mem::ManuallyDrop;
+        let Some(rt) = &self.rt else { return };
+        let p = D2D1_LAYER_PARAMETERS {
+            contentBounds: d2r(r),
+            geometricMask: ManuallyDrop::new(None),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_ALIASED,
+            maskTransform: windows_numerics::Matrix3x2::identity(),
+            opacity: a,
+            opacityBrush: ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+        };
+        unsafe { rt.PushLayer(&p, None) };
     }
 
     pub fn end_fade(&self) {

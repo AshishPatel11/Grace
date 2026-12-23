@@ -33,6 +33,10 @@ impl App {
     /// What the point (window pixels) is, for WM_NCHITTEST. Only the strip at the top
     /// is not plain window content.
     pub fn caption_hit(&self, x: f32, y: f32) -> u32 {
+        // With a menu open the title bar is a normal place: a click there closes the menu.
+        if self.menu_open() {
+            return HTCLIENT;
+        }
         // Over the sidebar, its whole first line moves the window.
         if y >= if x < self.side_w() { self.side_top() } else { self.bar_h() } {
             return HTCLIENT;

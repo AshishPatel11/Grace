@@ -76,6 +76,20 @@ about once a second just to show the git branch. Grace only draws when something
 - **Dev servers on the toolbar.** When a program in a tab listens on a port (`npm run dev`,
   `python -m http.server`), a "● localhost:3000 ↗" button shows up; click it to open the browser.
   The process watcher asks Windows which ports the tab's programs listen on (no process started).
+- **Share a dev server with a link.** Click the share icon at the end of a "localhost:3000" button
+  (or right-click the button). A card opens with an `https` link, a Copy button and a QR code for
+  your phone.
+  - Normally only you can open the link: whoever opens it must sign in with your account. The
+    button then says "Only me" with a lock. "Anyone with the link" makes it public, after a warning,
+    and the button says "Public" with a globe.
+  - Microsoft's free dev tunnels tool makes the link. It is not part of Grace: the first time, Grace
+    offers to install it (in a tab, where you read and accept it) and to sign in with GitHub or
+    Microsoft in your browser. Grace never sees your password. The traffic goes through Microsoft's
+    servers.
+  - Sharing stops when you click "Stop sharing", when the tab closes or sleeps, when another tab
+    takes the port, when Grace closes, or when the server was off for 30 seconds. So you can restart
+    the server and keep the link. A new start of sharing gives a new link.
+  - The first visit shows a warning page from Microsoft. Press Continue there.
 - **Ask Claude about this.** Select text in any tab (an error in PowerShell), right-click > Ask
   Claude about this > pick a Claude tab. The text goes into that Claude's input in a code block,
   with the tab it came from, and that tab comes to the front. Nothing is sent: type your question
@@ -133,16 +147,24 @@ about once a second just to show the git branch. Grace only draws when something
     **Answer** button on its row.
   - Ctrl+Shift+1..9 goes to that project, on the tab you left it at. Ctrl+1..9 picks a tab in
     the strip. New tabs open in the project you are in.
+  - **Ctrl+Tab stays in the project** and goes round its tabs. **Ctrl+`** (the key above Tab) goes
+    to the next project, at the tab you left it at; Ctrl+Shift+` goes back.
   - Click a project to fold it, drag it to move it, + starts a Claude chat there. Right-click:
     rename, colour, sleep all its tabs, close all its tabs.
   - Right-click a tab > Move to project puts it somewhere else. Double-click renames it.
   - Names, colours and order are in `%APPDATA%\Grace\projects.json` (`src/projects.rs`,
     `src/sidebar.rs`).
 - **Tabs and split panes.** Drag tabs to reorder (inside their project). Drag the line between panes to resize.
-  - **Split with an existing tab:** right-click a tab (or inside a pane) > Split right with tab ▸ /
-    Split down with tab ▸ > pick the tab. That tab's panes move in next to it. Nothing restarts:
-    Claude keeps working and the chat is not touched.
+  - **Split with an existing tab:** right-click a tab (or inside a pane) > Split with another tab ▸ >
+    pick the tab under "On the right" or "Below". That tab's panes move in next to it. Nothing
+    restarts: Claude keeps working and the chat is not touched.
   - **Move pane to its own tab** (right-click inside a pane) undoes it.
+- **Grace's own menus** (`src/menu.rs`), the same everywhere: the top says what the menu is for,
+  the four most used actions are buttons, the rest is a short list.
+  - Sleep and Refresh say how much RAM they free. The colour under the mouse is shown on the
+    project's icon before you pick it.
+  - Keys: arrows, Enter, Esc, or the first letter of a line. The keys written beside a line work
+    too, and mean the tab you right-clicked, not the open one.
 - **RAM on every tab.** Amber above 1 GB, red above 2 GB. Hover the number to see which programs use it.
   The top-right meter shows the whole PC's RAM. Hover it for details.
 - **Refresh chat** (right-click the tab, or click its RAM badge when it shows ↻). Claude restarts
@@ -153,7 +175,7 @@ about once a second just to show the git branch. Grace only draws when something
   Claude chat open in another window becomes a sleeping tab here (0 MB) with its real title.
   Close it in Warp, then press Enter here. If it is still open there, Grace warns you first.
 - **Zoom a pane** (Ctrl+Shift+Z): show one split pane full size; again to go back.
-- **Sleep a tab** (right-click the tab > Sleep tab). This stops Claude and frees all its RAM.
+- **Sleep a tab** (right-click the tab > Sleep). This stops Claude and frees all its RAM.
   The chat is kept. Press Enter in that tab to resume it (`claude --resume` runs for you).
   This is the real fix for long chats: a 3-day-old chat can use 1.5 GB, and sleeping it gives that back.
 - **A small icon** on each tab says what it does: part of an amber ring = Claude works, red with
@@ -182,8 +204,13 @@ about once a second just to show the git branch. Grace only draws when something
     press and the next tab (which had slid under the mouse) on the release.
   - For 0.4 s after a tab closes, another close click is ignored, so a quick double click
     cannot close the next tab too. The other tabs slide into place (0.18 s) instead of jumping.
-- **Saved tabs.** Closing Grace saves your tabs. Next start, they come back **asleep**
-  (0 MB) and wait for Enter, so starting Grace never loads 5 big chats at once.
+- **Saved tabs.** Grace saves your tabs within a second or two of each change (`src/saver.rs`), so
+  they come back however it ended: closed while a chat works, a crash, or Windows shutting down.
+  After `/clear` or `/resume` inside Claude, the tab comes back with the chat you were in last.
+  - Next start, they come back **asleep** (0 MB) and wait for Enter, so starting Grace never loads
+    5 big chats at once.
+  - They are in `%APPDATA%\Grace\session.json`, and once more in `session.copy.json` in case a power
+    cut damages the first. To start with no tabs, delete both while Grace is closed.
 - **Several Claude accounts at once.** The ⌄ next to + > Accounts > Add account… Give it a name,
   then sign in once, in Claude's own login screen. After that:
   - Right-click a project > Default account: new chats there use that account. Or pick one just
@@ -247,7 +274,8 @@ about once a second just to show the git branch. Grace only draws when something
 | Hold Right Alt | Push to talk: listens while held, types the words when you let go |
 | Ctrl+Shift+Space, or the ⌄ next to + | New tab with another profile (PowerShell, Git Bash, cmd) |
 | Ctrl+Shift+W | Close pane (or tab) |
-| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab of this project |
+| Ctrl+` / Ctrl+Shift+` (the key above Tab) | Next / previous project, at the tab you left it at |
 | Ctrl+1 … Ctrl+8, Ctrl+9 | Go to tab 1-8, last tab |
 | Ctrl+Shift+PgUp / PgDn | Move tab left / right |
 | Ctrl+Shift+D / Ctrl+Shift+E | Split right / split down |
@@ -296,12 +324,12 @@ Close the Warp tab first, so the same chat is not open twice.
   Measured while text floods in, per frame: colour emoji 120 ms → 3.8 ms, Claude's symbols
   (⏺ ⎿ ✻ ❯) 42 ms → 1.3 ms, plain text 2.8 ms.
 - Claude Code itself runs full-screen and scrolls its own chat (the mouse wheel goes to it).
-  The memory that grows is inside Claude, so the fix is **Refresh chat** or **Sleep tab**.
+  The memory that grows is inside Claude, so the fix is **Refresh chat** or **Sleep**.
 
 ## Settings
 
 File: `%APPDATA%\Grace\config.toml` (Ctrl+, opens it). Restart Grace or use
-right-click a tab > Reload settings.
+the ⌄ next to + > Reload settings.
 
 - `font_family`, `font_size` (points)
 - `scrollback_lines`: old lines kept per pane (default 10,000). Older lines are dropped, so a pane's
@@ -331,6 +359,8 @@ right-click a tab > Reload settings.
 - `voice_language` (default ""): language for Windows' modern engine, like "en-IN" or "en-US".
   "" = Windows' speech language. (The offline engine uses the one installed: here en-GB.)
 - `voice_hold` (default true): hold Right Alt to talk.
+- `devtunnel` (default ""): the full path of `devtunnel.exe`, for sharing a dev server. "" = Grace
+  looks for it by itself.
 
 ## Testing a new build without touching the one you work in
 
@@ -342,12 +372,15 @@ Extra pipe commands for tests: `{"cmd":"type","text":"..."}`, `{"cmd":"key","vk"
 `{"cmd":"finder","query":"webhook"}` searches old chats, `{"cmd":"finder","pick":0}` opens one;
 `{"cmd":"link","x":..,"y":..,"label":"Copy"}` clicks a link and picks from its menu (test copy);
 `{"cmd":"diff","tab":2}` opens the diff viewer; `{"cmd":"menu_pick","menu":"pane","label":"..."}`
-picks a right-click menu line; `{"cmd":"mouse","do":"down","x":..,"y":..}` (down/move/up/wheel).
+picks a right-click menu line; `{"cmd":"menu"}` says what menu is open; `{"cmd":"mouse","do":"down","x":..,"y":..}` (down/move/up/wheel).
 `{"cmd":"dump","styles":true}` also gives each row's colours and what the chat look found
 (`chat`: code boxes, tool rails, headings; `code_buttons`: where the Copy buttons are).
 Mic tests: `{"cmd":"voice","wav":"C:/say.wav"}` makes the mic listen to a .wav file (test copy
 only), `{"cmd":"voice_hold","down":true}` / `false` acts like Right Alt, `{"cmd":"voice_state"}`
 shows what it heard so far, `{"cmd":"voice_heard","text":"..."}` pretends it heard words.
+Sharing a port: `{"cmd":"share"}` tells what is shared and what the card shows, `"do":"open","port":3000`
+opens the card, `"do":"click","button":"Copy"` presses a button, `"do":"age","port":3000,"secs":31` lets
+time pass. The variable `GRACE_DEVTUNNEL` sets a stand-in for the tool; then nothing opens or is copied for real.
 
 To update the installed copy while it is running: rename `grace.exe` to `grace.old.exe`
 (Windows allows renaming a running program), copy the new one in, and restart Grace when convenient.

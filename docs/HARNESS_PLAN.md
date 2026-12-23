@@ -37,28 +37,33 @@ Tabs group by project on their own. Sidebar, "needs you" button, keys to jump be
 - Plan: one Chrome profile per account, all open together. To check with real accounts.
 - Do not sign out of the extension: that deletes its saved shortcuts and scheduled tasks.
 
-## Later: features that get more out of Claude, best first
-From research on 2026-12-22 (official docs, studies, user requests). None of it is tested in
-Grace yet; sizes are guesses. The main finding: writing code is no longer the slow part,
-checking it is. So the best features make checking faster.
+## Next: the big ones, best first
 
-1. **Comment on lines in the Changes view**, then send all comments to Claude at once. Medium.
-2. **Run the project's checks when Claude stops**; failures go back to Claude. Off until you
-   turn it on for a project (a `Stop` hook). Small to medium.
-3. **"What changed since I last looked"** for each chat: files, checks run, Claude's last
-   message. Medium.
-4. **Limits left for each account, context used for each chat** (status line data; your own
-   status line must keep working). Small.
-5. **"This chat has gone cold"**: after about an hour idle the next message reads the whole
-   chat again and costs more. Say so before you send it. Small.
-6. **Warn when two chats change the same folder**, with a button for a separate copy
-   (`claude --worktree`). Small for the warning, medium for the copies.
-7. **Fresh review with one click** (sends `/code-review`). Small.
-8. **New task form**: goal, "done when", effort, saved prompts. Medium.
-9. **Pull request and CI badge** on a chat (`gh pr checks`). Medium.
-10. **Continue in a fresh chat** with a hand-over file you can edit first. Small.
+The first list (comments in the diff, auto-checks, limits, warnings, badges...) was turned down
+as too basic on 2026-12-23. This one comes from new research on the same day: Orca, Warp,
+Conductor, Cursor, Codex, Antigravity, Zed, Claude Desktop, the Claude Code docs and what heavy
+users build for themselves. Nothing here is tested in Grace yet.
 
-Also wanted: idle chats go to sleep by themselves (off until you turn it on).
+1. **A chat gets its own copy of the project.** Its own branch and folder (`--worktree`), `.env`
+   copied, packages set up, its own port. **Try it** shows its work in your main folder and puts
+   everything back after. Large. Most apps copy only the files and leave ports to you.
+2. **A lead chat.** Give one chat the goal. It opens real tabs, gives each a part, waits, and
+   comes back only with a question or a result. The sidebar shows who works for whom. Through a
+   small MCP server in Grace (open, send, read, wait). Large. Wake it only for done, failed and
+   question: an Orca user counted that notices caused 61% of the model calls.
+3. **Point at the page.** The dev server opens beside the chat. Click something, write a note,
+   add more, send all at once with a picture and the code behind it. Large with a page inside
+   Grace (WebView2: measure its RAM first), medium with an extension in the account's Chrome.
+4. **Landing queue.** Finished copies are brought together one at a time, with the project's
+   check in between. A conflict goes back to the chat that wrote it. Large, needs 1.
+5. **Decision desk.** Every question, plan and permission of all chats in one list, answered
+   with one key. Through hooks. Medium. Open: does Claude's own dialog keep working meanwhile?
 
-Not worth it: one prompt to several chats (more to check), notes and to-dos (a file in the
-project works), dollar cost as a main number (only an estimate on a subscription).
+Built: share a dev server with a link (`src/share.rs`, Microsoft's dev tunnels). Not tried with a real sign-in yet.
+
+After that: "why is this line here?" (a line -> the chat and message that wrote it), a replay that
+shows the finished work, chats that go on while Grace is closed, one task in several repos.
+
+Do not build: a kanban board, the same task to five agents, our own chat screen in place of the
+terminal, a phone app (Claude's Remote Control does that), anything on top of agent teams (still
+experimental), a hidden `claude -p` for helpers (a user measured 1.8 times the limit use).

@@ -81,7 +81,9 @@ pub fn take_output_dirty() -> bool {
 pub enum AppEvent {
     Title(u64, Option<String>),
     Bell(u64),
-    Exited(u64),
+    /// The program of this pane ended: its pane and process id. A pane can run another program
+    /// by the time this is read, and that one did not end.
+    Exited(u64, u32),
     Clipboard(String),
     Stats(crate::procmon::Snapshot),
     Ipc(crate::ipc::Request),
@@ -91,6 +93,8 @@ pub enum AppEvent {
     File(crate::fileview::FileEvent),
     /// Each project's branch, and each folder's project (see sidebar.rs).
     Projects(crate::sidebar::ProjectNews),
+    /// News from the tool that shares a port (see share.rs).
+    Share(crate::share::ShareEvent),
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +118,8 @@ impl Dimensions for Size {
 #[derive(Clone)]
 pub struct Proxy {
     pane: u64,
+    /// The program that runs (0 in the screen's own copy, which outlives the program).
+    pid: u32,
     tx: Sender<AppEvent>,
     pty: Arc<Mutex<Option<EventLoopSender>>>,
     size: Arc<Mutex<WindowSize>>,
@@ -142,7 +148,8 @@ impl EventListener for Proxy {
             Event::Title(t) => self.send(AppEvent::Title(self.pane, Some(t))),
             Event::ResetTitle => self.send(AppEvent::Title(self.pane, None)),
             Event::Bell => self.send(AppEvent::Bell(self.pane)),
-            Event::ChildExit(_) | Event::Exit => self.send(AppEvent::Exited(self.pane)),
+            // `Event::Exit` follows and says the same, but without telling which program.
+            Event::ChildExit(_) => self.send(AppEvent::Exited(self.pane, self.pid)),
             Event::ClipboardStore(_, s) => self.send(AppEvent::Clipboard(s)),
             Event::ColorRequest(i, f) => self.write(f(crate::theme::to_vrgb(crate::theme::slot(i))).into_bytes()),
             Event::TextAreaSizeRequest(f) => {
@@ -252,14 +259,12 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
         Some((t, slot)) => (t, slot),
         None => {
             let slot = Arc::new(Mutex::new(None));
-            let proxy = Proxy { pane: a.pane, tx: a.tx.clone(), pty: slot.clone(), size: size.clone() };
+            let proxy = Proxy { pane: a.pane, pid: 0, tx: a.tx.clone(), pty: slot.clone(), size: size.clone() };
             let cfg = TermConfig { scrolling_history: a.scrollback, ..Default::default() };
             let term = Term::new(cfg, &Size { cols: a.cols, lines: a.lines }, proxy);
             (Arc::new(FairMutex::new(term)), slot)
         }
     };
-    let proxy = Proxy { pane: a.pane, tx: a.tx.clone(), pty: pty_slot.clone(), size: size.clone() };
-
     let mut env = std::collections::HashMap::new();
     env.insert("COLORTERM".to_string(), "truecolor".to_string());
     // On Windows, Node programs (Claude Code too) only use colour and Unicode
@@ -298,6 +303,7 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
     let pty = pty?;
     let pid = pty.child_watcher().pid().map(|p| p.get()).unwrap_or(0);
     let job = if pid != 0 { make_job(pid) } else { None };
+    let proxy = Proxy { pane: a.pane, pid, tx: a.tx.clone(), pty: pty_slot.clone(), size: size.clone() };
     let ev_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
     let tx = ev_loop.channel();
     *pty_slot.lock().unwrap() = Some(tx.clone());
@@ -335,6 +341,8 @@ pub struct Pane {
     /// (about a second). So the same chat is not opened twice, or forgotten, in between, and
     /// the tab keeps its name.
     pub resumed: Option<Dormant>,
+    /// The chat that ran here before and ended (saver.rs).
+    pub ended: Option<crate::saver::Ended>,
     /// The chat is on its way to another account (accounts.rs).
     pub hand_to: Option<crate::accounts::Switch>,
     pub osc_title: Option<String>,
@@ -389,6 +397,7 @@ impl Pane {
             account: String::new(),
             agreed: None,
             resumed: None,
+            ended: None,
             hand_to: None,
             osc_title: None,
             cols: 80,

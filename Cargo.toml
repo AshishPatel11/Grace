@@ -18,6 +18,7 @@ windows-numerics = "0.3.1"
 sha2 = "0.10"
 # Already part of alacritty_terminal: how many columns a letter takes.
 unicode-width = "0.2"
+qrcodegen = "1.8"
 
 [dependencies.windows]
 version = "0.62.2"

@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyState, ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetWindowPlacement, SetWindowTextW, HICON, SW_SHOWMAXIMIZED,
+    GetClientRect, GetWindowPlacement, SetWindowTextW, HICON, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, WPF_RESTORETOMAXIMIZED,
     WINDOWPLACEMENT,
 };
 
@@ -156,8 +156,10 @@ pub struct Ui {
     pub link_text: String,
     /// The text cell the link above was looked up for (looked up again only when it changes).
     pub link_cell: Option<(u64, Point)>,
-    /// The menu of a clicked link, when open (linkmenu.rs).
-    pub link_menu: Option<crate::linkmenu::LinkMenu>,
+    /// The open menu, whatever it is for (menu.rs), and the link it is about when a link
+    /// was clicked (linkmenu.rs).
+    pub pop: Option<crate::menu::Menu>,
+    pub menu_link: Option<Target>,
     /// A tab just closed: when, where every tab was drawn before (by tab id), the closed
     /// tab's place and the + button's old x. The tabs slide from there (paint_bar).
     pub tab_slide: Option<TabSlide>,
@@ -195,7 +197,7 @@ pub struct Ui {
     pub code_buttons: Vec<crate::chat::CodeHit>,
     /// The Claude panes listed in the last "Ask Claude about this" menu (see ask.rs).
     pub ask_targets: Vec<u64>,
-    /// The tabs listed in the last "Split right / down with tab" menu.
+    /// The tabs listed in the last "Split with another tab" menu.
     pub join_tabs: Vec<u64>,
     /// The first tab the strip shows, when it has no room for all.
     pub strip_first: usize,
@@ -213,6 +215,8 @@ pub struct Ui {
     pub diff: Option<crate::diffview::DiffView>,
     /// Chrome's lines in an account's menu, and its set-up note (chrome.rs).
     pub chrome: crate::chrome::ChromeUi,
+    /// The card of a shared port (sharecard.rs).
+    pub share: crate::sharecard::ShareUi,
     /// The Copy button just clicked (shows "Copied" for a moment).
     pub copied: Option<(usize, Instant)>,
 }
@@ -230,10 +234,15 @@ const CLOSE_GUARD_MS: u128 = 400;
 /// In a menu's items: `(SUB_START, "Label")` opens a submenu, `(SUB_END, "")` closes it.
 pub const SUB_START: u32 = u32::MAX;
 pub const SUB_END: u32 = u32::MAX - 1;
-/// Menu ids from here up pick a tab in "Split right with tab" (base + tab index);
-/// from `JOIN_DOWN` up, "Split down with tab".
+/// `(SUB_HEAD, "Label")`: a small heading over the next lines.
+pub const SUB_HEAD: u32 = u32::MAX - 2;
+/// Menu ids from here up pick a tab in "Split with another tab" that comes on the right
+/// (base + its place in the list); from `JOIN_DOWN` up, one that comes below.
 const JOIN_RIGHT: u32 = 1000;
 const JOIN_DOWN: u32 = 2000;
+/// In the ⌄ menu.
+pub const SETTINGS: u32 = 104;
+pub const RELOAD: u32 = 105;
 
 pub enum Deferred {
     Menu { items: Vec<(u32, String)>, x: i32, y: i32, ctx: MenuCtx },
@@ -252,6 +261,10 @@ pub enum MenuCtx {
     Profiles,
     /// The folder button under a Claude pane.
     Folder(u64),
+    /// The clicked link in `Ui::menu_link`.
+    Link,
+    /// A "localhost:3000" button: its pane and port (share.rs).
+    Port(u64, u16),
 }
 
 pub enum Confirmed {
@@ -282,6 +295,8 @@ pub struct App {
     pub roots: HashMap<String, String>,
     /// Your Claude accounts; the first is the normal one (accounts.rs).
     pub accounts: Vec<crate::accounts::Account>,
+    /// The ports that are shared now (share.rs).
+    pub shares: Vec<crate::share::Share>,
     /// The account each chat used last, when it is not the normal one.
     pub chat_accounts: HashMap<String, String>,
     pub side: crate::sidebar::Side,
@@ -312,6 +327,8 @@ pub struct App {
     last_title: String,
     alert_tab: Option<u64>,
     pub quit_ok: bool,
+    /// Keeps the open tabs on disk (saver.rs).
+    pub saver: crate::saver::Saver,
     pub toast: Option<(String, Instant)>,
     /// Time of the last frames, in microseconds (shown by `list`, for checking speed).
     pub frame_us: std::collections::VecDeque<u64>,
@@ -356,6 +373,7 @@ impl App {
             active: 0,
             projects: crate::projects::load(),
             accounts: crate::accounts::load(),
+            shares: Vec::new(),
             chat_accounts: crate::accounts::load_chats(),
             roots: HashMap::new(),
             side: Default::default(),
@@ -378,6 +396,7 @@ impl App {
             last_title: String::new(),
             alert_tab: None,
             quit_ok: false,
+            saver: Default::default(),
             toast: None,
             frame_us: Default::default(),
             perf: (0, 0, 0, 0),
@@ -444,7 +463,9 @@ impl App {
         match n {
             SavedNode::Leaf(sp) => {
                 let id = self.id();
-                let mut p = Pane::new(id, &sp.profile, sp.cwd.clone());
+                let chat = sp.claude_session.clone().filter(|s| procmon::transcript_exists(s));
+                let profile = if chat.is_some() { &sp.profile } else { sp.without_chat.as_ref().unwrap_or(&sp.profile) };
+                let mut p = Pane::new(id, profile, sp.cwd.clone());
                 p.account = sp.account.clone();
                 p.agreed = sp.agreed.clone();
                 if !sp.files.is_empty() {
@@ -453,7 +474,7 @@ impl App {
                     return Node::Leaf(id);
                 }
                 p.dormant = Some(Dormant {
-                    claude_session: sp.claude_session.clone().filter(|s| procmon::transcript_exists(s)),
+                    claude_session: chat,
                     claude_name: sp.claude_name.clone(),
                     freed_mb: None,
                     elsewhere: None,
@@ -474,10 +495,12 @@ impl App {
         config::load_session().and_then(|s| s.window)
     }
 
-    pub fn save_session(&self) {
+    /// Everything that comes back at the next start (saver.rs). `running`: a chat that ended a
+    /// moment ago still counts as open.
+    pub fn session(&self, running: bool) -> SavedSession {
         let mut tabs = Vec::new();
         for t in &self.tabs {
-            tabs.push(SavedTab { title: t.custom_title.clone(), project: t.project.clone(), layout: self.save_node(&t.root) });
+            tabs.push(SavedTab { title: t.custom_title.clone(), project: t.project.clone(), layout: self.save_node(&t.root, running) });
         }
         let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         let window = unsafe { GetWindowPlacement(self.hwnd, &mut wp) }.ok().map(|_| {
@@ -487,23 +510,30 @@ impl App {
                 y: r.top,
                 w: r.right - r.left,
                 h: r.bottom - r.top,
-                maximized: wp.showCmd == SW_SHOWMAXIMIZED.0 as u32,
+                // In the taskbar now, and it comes back maximized from there.
+                maximized: wp.showCmd == SW_SHOWMAXIMIZED.0 as u32 || wp.showCmd == SW_SHOWMINIMIZED.0 as u32 && wp.flags.contains(WPF_RESTORETOMAXIMIZED),
             }
         });
-        config::save_session(&SavedSession { window, tabs, active: self.active, sidebar: Some((self.side.open, self.side.width)) });
+        SavedSession { window, tabs, active: self.active, sidebar: Some((self.side.open, self.side.width)) }
     }
 
-    fn save_node(&self, n: &Node) -> SavedNode {
+    fn save_node(&self, n: &Node, running: bool) -> SavedNode {
         match n {
             Node::Leaf(id) => {
                 let p = &self.panes[id];
-                let session = p.chat_id().map(String::from);
-                let name = match &p.dormant {
+                let mut session = p.chat_id().map(String::from);
+                let mut name = match &p.dormant {
                     Some(d) => d.claude_name.clone(),
                     None => session.as_ref().map(|_| p.display_title()),
                 };
-                let session = session.filter(|s| procmon::transcript_exists(s));
+                if let (None, None, true, Some(e)) = (&session, &p.dormant, running, p.ended.as_ref().filter(|e| e.just_now())) {
+                    session = Some(e.chat.clone());
+                    name = Some(e.name.clone());
+                }
+                // Whether the chat is on disk is looked up when it comes back: this runs once a
+                // second, and an empty chat can get its first message at any time.
                 let profile = if session.is_some() { "Claude".to_string() } else { p.profile.clone() };
+                let without_chat = Some(p.profile.clone()).filter(|own| *own != profile);
                 let (files, file) = p.file.as_ref().map(|f| f.save()).unwrap_or_default();
                 SavedNode::Leaf(SavedPane {
                     profile,
@@ -512,6 +542,7 @@ impl App {
                     agreed: p.agreed.clone().filter(|a| session.as_ref() == Some(a)),
                     claude_session: session,
                     claude_name: name,
+                    without_chat,
                     files,
                     file,
                 })
@@ -519,8 +550,8 @@ impl App {
             Node::Split { vertical, ratio, a, b } => SavedNode::Split {
                 vertical: *vertical,
                 ratio: *ratio,
-                a: Box::new(self.save_node(a)),
-                b: Box::new(self.save_node(b)),
+                a: Box::new(self.save_node(a, running)),
+                b: Box::new(self.save_node(b, running)),
             },
         }
     }
@@ -617,6 +648,11 @@ impl App {
 
     /// A new tab with this Claude account; None = its project's default account.
     pub fn new_tab_as(&mut self, profile: &str, cwd: Option<String>, account: Option<String>) {
+        self.new_tab_with(profile, cwd, account, None);
+    }
+
+    /// `cmd`: runs this instead of the profile's command, only this once.
+    pub fn new_tab_with(&mut self, profile: &str, cwd: Option<String>, account: Option<String>, cmd: Option<String>) {
         // A folder asked for by name always wins (Duplicate tab, "Open Claude in folder").
         let asked = cwd.is_some();
         let cwd = cwd.or_else(|| self.focused_pane().and_then(|p| p.cwd.clone()));
@@ -639,7 +675,7 @@ impl App {
         if let Some(p) = self.panes.get_mut(&id) {
             p.account = account;
         }
-        self.start_pane(id, None, false);
+        self.start_pane(id, cmd, false);
         self.invalidate();
     }
 
@@ -702,24 +738,37 @@ impl App {
         true
     }
 
-    /// "Split right with tab ▸" and "Split down with tab ▸": every tab except `skip`.
+    /// "Split with another tab ▸": every tab except `skip`, to the right of this one or below.
     fn join_menu_items(&mut self, skip: usize) -> Vec<(u32, String)> {
         let others: Vec<usize> = (0..self.tabs.len()).filter(|i| *i != skip).collect();
         if others.is_empty() {
             return Vec::new();
         }
-        let mut items = Vec::new();
-        for (label, base) in [("Split right with tab", JOIN_RIGHT), ("Split down with tab", JOIN_DOWN)] {
-            items.push((SUB_START, label.to_string()));
+        let mut items = vec![(SUB_START, "Split with another tab".to_string())];
+        for (label, base) in [("On the right", JOIN_RIGHT), ("Below", JOIN_DOWN)] {
+            items.push((0, String::new()));
+            items.push((SUB_HEAD, label.to_string()));
             for (k, i) in others.iter().enumerate() {
-                // "&" would underline the next letter in a Windows menu.
-                let from = if self.tabs[*i].group == self.tabs[skip].group { String::new() } else { format!("   ({})", self.project_label(&self.tabs[*i].group)) };
-                items.push((base + k as u32, format!("{}{from}", self.tab_title(*i)).replace('&', "&&")));
+                let from = if self.tabs[*i].group == self.tabs[skip].group { String::new() } else { format!("\t{}", self.project_label(&self.tabs[*i].group)) };
+                items.push((base + k as u32, format!("{}{from}", self.tab_title(*i))));
             }
-            items.push((SUB_END, String::new()));
         }
+        items.push((SUB_END, String::new()));
         self.ui.join_tabs = others.iter().map(|i| self.tabs[*i].id).collect();
         items
+    }
+
+    /// The tab a menu line stands for: one to split with, or a Claude to ask.
+    pub fn menu_tab(&self, ctx: MenuCtx, cmd: u32) -> Option<u64> {
+        match cmd {
+            JOIN_RIGHT..JOIN_DOWN => self.ui.join_tabs.get((cmd - JOIN_RIGHT) as usize).copied(),
+            c if (JOIN_DOWN..JOIN_DOWN + 1000).contains(&c) => self.ui.join_tabs.get((c - JOIN_DOWN) as usize).copied(),
+            c if (crate::ask::ASK_BASE..JOIN_RIGHT).contains(&c) && matches!(ctx, MenuCtx::Pane(_)) => {
+                let pane = *self.ui.ask_targets.get((c - crate::ask::ASK_BASE) as usize)?;
+                self.tab_of(pane).map(|i| self.tabs[i].id)
+            }
+            _ => None,
+        }
     }
 
     /// A pick from `join_menu_items`: brings that tab next to pane `target`.
@@ -751,6 +800,7 @@ impl App {
 
     fn kill_pane(&mut self, id: u64) {
         self.voice_pane_closed(id);
+        self.share_pane_closed(id);
         if let Some(mut p) = self.panes.remove(&id) {
             p.closing = true;
             p.live = None;
@@ -1015,6 +1065,12 @@ impl App {
             p.stats = Default::default();
             p.prev_status = None;
             self.targets.lock().unwrap().retain(|t| t.0 != id);
+            self.share_pane_closed(id);
+            // The buttons of its ports go. Not a new layout: that can sort the tabs, and
+            // `idx` and the caller's numbers would mean other tabs.
+            if let Some(t) = self.ui.tools.iter_mut().find(|t| t.id == id) {
+                t.n_ports = 0;
+            }
         }
         self.tabs[idx].alert = Alert::None;
         self.invalidate();
@@ -1341,7 +1397,7 @@ impl App {
         let mut paint = crate::pane::take_output_dirty();
         let before = self.bar_signature();
         while let Ok(ev) = self.rx.try_recv() {
-            if !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_)) {
+            if !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_)) {
                 paint = true;
             }
             match ev {
@@ -1357,7 +1413,7 @@ impl App {
                         }
                     }
                 }
-                AppEvent::Exited(id) => self.on_exit(id),
+                AppEvent::Exited(id, pid) => self.on_exit(id, pid),
                 AppEvent::Clipboard(s) => win::set_clipboard_text(self.hwnd, &s),
                 AppEvent::Stats(snap) => self.on_stats(snap),
                 AppEvent::Ipc(req) => {
@@ -1367,6 +1423,7 @@ impl App {
                 AppEvent::Voice(ev) => self.on_voice(ev),
                 AppEvent::File(ev) => paint |= self.on_file(ev),
                 AppEvent::Projects(news) => paint |= self.on_project_news(news),
+                AppEvent::Share(ev) => paint |= self.on_share(ev),
             }
         }
         self.find_file_tick();
@@ -1379,12 +1436,14 @@ impl App {
         }
     }
 
-    fn on_exit(&mut self, id: u64) {
+    fn on_exit(&mut self, id: u64, pid: u32) {
         let Some(p) = self.panes.get_mut(&id) else { return };
-        if p.closing || p.live.is_none() {
+        // Another program runs here by now ("Refresh chat"): that one did not end.
+        if p.closing || p.live.as_ref().is_none_or(|l| l.pid != pid) {
             return;
         }
         let was_claude = p.live.as_ref().is_some_and(|l| Config::is_claude_command(&l.cmd));
+        p.ended = crate::saver::Ended::of(p);
         p.exited = true;
         self.targets.lock().unwrap().retain(|t| t.0 != id);
         if was_claude && p.started.elapsed() > Duration::from_secs(2) {
@@ -1466,7 +1525,9 @@ impl App {
                 self.alert(ti, kind, body);
             }
         }
+        self.share_tick();
         self.accounts_tick();
+        self.save_tick();
         for (ti, t) in self.tabs.iter_mut().enumerate() {
             if t.alert == Alert::Asking {
                 let still = t.root.leaves().iter().any(|id| self.panes.get(id).and_then(|p| p.claude_status()) == Some("asking"));
@@ -1662,6 +1723,7 @@ impl App {
                 match j.get("menu").and_then(|v| v.as_str()).unwrap_or("pane") {
                     "folder" => self.folder_menu(id, 0, 0),
                     "tab" => self.tab_menu(ti, 0, 0),
+                    "port" => self.port_menu(id, j.get("port").and_then(|v| v.as_u64()).unwrap_or(0) as u16, 0, 0),
                     "new" | "profiles" => self.profile_menu_at_button(),
                     "project" => {
                         let root = self.tabs[ti].group.clone();
@@ -1676,7 +1738,7 @@ impl App {
                 let labels: Vec<String> = items.iter().filter(|i| i.0 != 0).map(|i| i.1.clone()).collect();
                 let want = j.get("label").and_then(|v| v.as_str()).unwrap_or("");
                 // The exact label wins over one that only contains it.
-                let find = |exact: bool| items.iter().find(|(c, l)| !want.is_empty() && *c != 0 && *c < SUB_END && if exact { l == want } else { l.contains(want) });
+                let find = |exact: bool| items.iter().find(|(c, l)| !want.is_empty() && *c != 0 && *c < SUB_HEAD && if exact { l == want } else { l.contains(want) });
                 // "id" picks a line whose label is in the menu more than once.
                 let pick = j.get("id").and_then(|v| v.as_u64()).map(|n| n as u32).or_else(|| find(true).or_else(|| find(false)).map(|x| x.0));
                 if let Some(cmd) = pick {
@@ -1701,7 +1763,17 @@ impl App {
                 }
                 json!({"ok": true})
             }
+            "share" if crate::dev() => self.share_ipc(j),
             "chrome" if crate::dev() => self.chrome_ipc(j),
+            // The open menu (tests): its cards, lines and what is selected.
+            "menu" if crate::dev() => self.menu_state(),
+            // {"cmd":"menu_open","menu":"folder","tab":2}: the menu of the folder button.
+            "menu_open" if crate::dev() => {
+                let Some(ti) = self.tab_arg(j) else { return json!({"ok": false, "error": "no such tab"}) };
+                let (x, y) = self.to_screen(self.s(420.0), self.client().1 - self.s(40.0));
+                self.folder_menu(self.tabs[ti].focus, x, y);
+                json!({"ok": true})
+            }
             // A link (tests): {"cmd":"link","x":..,"y":..,"label":"Copy"} clicks at (x, y), returns
             // the link's menu lines and picks the one containing "label".
             "link" if crate::dev() => {
@@ -1711,20 +1783,19 @@ impl App {
                 let hover = self.ui.link.as_ref().map(|(_, l)| format!("{:?} {:?}-{:?}", l.target, l.start, l.end));
                 self.on_mouse_down(x, y, 0);
                 self.on_mouse_up(x, y, 0);
-                let Some(m) = self.ui.link_menu.as_ref() else {
+                let lines = self.link_lines();
+                if lines.is_empty() {
                     return json!({"ok": false, "hover": hover, "error": "no link menu"});
-                };
-                let labels: Vec<String> = m.items.iter().filter(|i| i.cmd != 0).map(|i| format!("{} [{}]", i.label, i.hint)).collect();
-                let want = j.get("label").and_then(|v| v.as_str()).unwrap_or("");
-                let pick = m.items.iter().position(|i| !want.is_empty() && i.cmd != 0 && i.label.contains(want));
-                let cmd_picked = pick.map(|i| m.items[i].cmd);
-                if let Some(cmd) = cmd_picked {
-                    self.link_command(cmd);
-                    self.ui.link_menu = None;
-                } else if j.get("keep").and_then(|v| v.as_bool()) != Some(true) {
-                    self.ui.link_menu = None;
                 }
-                let pick = cmd_picked;
+                let want = j.get("label").and_then(|v| v.as_str()).unwrap_or("");
+                let pick = lines.iter().find(|i| !want.is_empty() && i.1.contains(want)).map(|i| i.0);
+                if pick.is_some() || j.get("keep").and_then(|v| v.as_bool()) != Some(true) {
+                    self.close_menu();
+                }
+                if let Some(cmd) = pick {
+                    self.link_command(cmd);
+                }
+                let labels: Vec<String> = lines.iter().map(|(_, label, hint)| format!("{label} [{hint}]")).collect();
                 json!({"ok": true, "hover": hover, "items": labels, "picked": pick, "toast": self.toast.as_ref().map(|t| t.0.clone())})
             }
             // The diff viewer (tests): {"cmd":"diff","tab":2} opens it; then "key" moves in it.
@@ -2035,8 +2106,11 @@ impl App {
         if vk == VK_ESCAPE && self.stop_voice() {
             return true;
         }
-        // A link's menu, the "find an old chat" box and the diff viewer take the keys while open.
-        if self.ui.link_menu.is_some() && self.link_menu_key(vk) {
+        // A menu, the "find an old chat" box and the diff viewer take the keys while open.
+        if self.menu_key(vk, ctrl, shift, alt) {
+            return true;
+        }
+        if self.share_card_open() && self.share_card_key(vk, ctrl && !alt, shift) {
             return true;
         }
         if self.chrome_note_key(vk) {
@@ -2142,7 +2216,8 @@ impl App {
                 0x56 => self.paste(),      // V
                 0x52 => self.start_rename(self.active), // R
                 0x5A => self.toggle_zoom(),             // Z
-                VK_TAB => self.activate((self.active + self.tabs.len() - 1) % self.tabs.len().max(1)),
+                VK_TAB => self.step_tab(-1),
+                _ if vk == crate::input::key_over_tab() => self.step_project(-1),
                 VK_PRIOR => self.move_tab(-1),
                 VK_NEXT => self.move_tab(1),
                 VK_HOME => self.scroll(Scroll::Top),
@@ -2155,8 +2230,11 @@ impl App {
         if ctrl && !shift && !alt {
             match vk {
                 VK_TAB => {
-                    let n = self.tabs.len().max(1);
-                    self.activate((self.active + 1) % n);
+                    self.step_tab(1);
+                    return true;
+                }
+                _ if vk == crate::input::key_over_tab() => {
+                    self.step_project(1);
                     return true;
                 }
                 0x31..=0x39 => {
@@ -2537,7 +2615,7 @@ impl App {
             self.look_at_projects(true);
         }
         if !on && !crate::dev() {
-            self.ui.link_menu = None;
+            self.close_menu();
         }
         if !on {
             // Right Alt held for talking, then Alt+Tab away: we will never see it come up.
@@ -2565,10 +2643,12 @@ impl App {
         items.push((0, String::new()));
         items.extend(self.accounts_menu_items());
         items.push((0, String::new()));
-        items.push((100, "Bring in chats open in other windows (asleep)".into()));
+        items.push((100, "Bring in chats open in other windows".into()));
         items.push((102, "Find an old chat…\tCtrl+Shift+P".into()));
         items.push((103, "Open a file…\tCtrl+P".into()));
-        let (x, y) = self.to_screen(r.x, r.bottom());
+        items.push((SETTINGS, "Open settings\tCtrl+,".into()));
+        items.push((RELOAD, "Reload settings".into()));
+        let (x, y) = self.to_screen(r.x, r.bottom() + self.s(4.0));
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Profiles });
     }
 
@@ -2586,6 +2666,7 @@ impl App {
         }
         match ctx {
             MenuCtx::Folder(id) => self.folder_command(id, cmd),
+            MenuCtx::Port(id, port) => self.port_command(id, port, cmd),
             MenuCtx::Profiles => {
                 if self.accounts_menu_pick(cmd) {
                     return;
@@ -2600,6 +2681,15 @@ impl App {
                 }
                 if cmd == 103 {
                     self.open_find_file();
+                    return;
+                }
+                if cmd == SETTINGS {
+                    win::open_in_editor(&self.cfg.editor, &config::config_path().to_string_lossy(), None, None);
+                    return;
+                }
+                if cmd == RELOAD {
+                    self.cfg = config::load_config();
+                    self.zoom(0.0);
                     return;
                 }
                 if let Some(d) = self.recent_from_menu(cmd) {
@@ -2621,6 +2711,7 @@ impl App {
                 }
             }
             MenuCtx::Project => self.project_command(cmd),
+            MenuCtx::Link => self.link_command(cmd),
             MenuCtx::Tab(id) if cmd >= crate::accounts::PICK_BASE => {
                 if let Some(i) = self.tab_by_id(id) {
                     self.tab_account_pick(i, cmd);
@@ -2722,11 +2813,6 @@ impl App {
                     self.close_tab(j, true);
                 }
             }
-            8 => {
-                self.cfg = config::load_config();
-                self.zoom(0.0);
-            }
-            9 => win::open_in_editor(&self.cfg.editor, &config::config_path().to_string_lossy(), None, None),
             _ => {}
         }
     }
@@ -2744,19 +2830,17 @@ impl App {
         items.extend(self.tab_account_items(i));
         items.push((0, String::new()));
         if self.tabs[i].root.leaves().iter().any(|id| self.panes.get(id).is_some_and(|p| p.stats.claude.is_some())) {
-            let gain = procmon::fmt_bytes(self.refresh_gain(i));
-            items.push((10, format!("Refresh chat: restart Claude, keep the chat (frees about {gain})")));
+            let gain = self.refresh_gain(i);
+            items.push((10, if gain > 50 * 1_048_576 { format!("Refresh chat\tfrees about {}", procmon::fmt_bytes(gain)) } else { "Refresh chat".into() }));
         }
         if self.tab_status(i) != "sleeping" {
-            items.push((5, format!("Sleep tab (frees {})", procmon::fmt_bytes(mem))));
+            items.push((5, if mem > 0 { format!("Sleep\tfrees {}", procmon::fmt_bytes(mem)) } else { "Sleep".into() }));
         }
-        items.extend([
-            (6, "Close tab\tCtrl+Shift+W".to_string()),
-            (7, "Close this project's other tabs".into()),
-            (0, String::new()),
-            (9, "Open settings\tCtrl+,".into()),
-            (8, "Reload settings".into()),
-        ]);
+        items.push((0, String::new()));
+        items.push((6, "Close\tCtrl+Shift+W".into()));
+        if self.tabs_in(&self.tabs[i].group).len() > 1 {
+            items.push((7, "Close this project's other tabs".into()));
+        }
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Tab(self.tabs[i].id) });
     }
 
@@ -2802,8 +2886,11 @@ impl App {
             Confirmed::CloseProject(root) => self.close_project(&root),
             Confirmed::CloseWindow => {
                 self.quit_ok = true;
+                // Not DestroyWindow from here: Windows would say "destroyed" while the app is in
+                // use, so `shutdown` could not run and the tabs were not saved.
                 unsafe {
-                    let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.hwnd);
+                    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+                    let _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default());
                 }
             }
             Confirmed::Paste(id, t) => self.paste_text(id, t, false),
@@ -2842,7 +2929,7 @@ impl App {
     }
 
     pub fn shutdown(&mut self) {
-        self.save_session();
+        self.save_now();
         let ids: Vec<u64> = self.panes.keys().copied().collect();
         for id in ids {
             self.kill_pane(id);
@@ -2894,7 +2981,7 @@ impl App {
     /// A press while something is open on top: it goes there. Returns true when it did.
     fn press_on_top(&mut self, x: f32, y: f32, button: u8) -> bool {
         // A picture opened big: a click anywhere closes it.
-        if self.close_modal() || self.link_menu_mouse_down(x, y) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
+        if self.close_modal() || self.menu_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
             return true;
         }
         if self.ui.finder.is_some() {
@@ -3245,8 +3332,12 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
             Drag::Project { .. } | Drag::SideTab { .. } | Drag::Sidebar => return,
             Drag::None => {}
         }
-        // A link's menu is open: only its rows react.
-        if self.link_menu_hover(x, y) || self.chrome_note_open() {
+        // The card of a shared port is open: only its buttons react.
+        if self.share_card_hover(x, y) {
+            return;
+        }
+        // A menu is open: only its lines react.
+        if self.menu_hover(x, y) || self.chrome_note_open() {
             self.invalidate();
             return;
         }
@@ -3316,8 +3407,12 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
         unsafe {
             let _ = ReleaseCapture();
         }
-        // The press closed a box: the menu of what was under it stays closed.
         let bit = 1 << button.min(7);
+        if self.menu_mouse_up(x, y) {
+            self.ui.press_used &= !bit;
+            return;
+        }
+        // The press closed a box: the menu of what was under it stays closed.
         if self.ui.press_used & bit != 0 {
             self.ui.press_used &= !bit;
             return;
@@ -3336,6 +3431,8 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
                 } else if self.ui.plus.contains(x, y) {
                     self.profile_menu_at_button();
                 }
+            } else if let Some((id, port)) = self.port_at(x, y) {
+                self.port_menu(id, port, sx, sy);
             } else if let Some((id, _)) = self.pane_at(x, y) {
                 self.pane_menu(id, sx, sy);
             }
@@ -3507,11 +3604,10 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
     }
 
     pub fn on_wheel(&mut self, x: f32, y: f32, delta: i16) {
-        if self.ui.link_menu.take().is_some() {
-            self.invalidate();
+        if self.menu_wheel(x, y, delta) {
             return;
         }
-        if self.chrome_note_open() || self.ui.name_box.is_some() || self.finder_wheel(delta) || self.find_file_wheel(delta) || self.diff_wheel(delta) {
+        if self.share_card_open() || self.chrome_note_open() || self.ui.name_box.is_some() || self.finder_wheel(delta) || self.find_file_wheel(delta) || self.diff_wheel(delta) {
             return;
         }
         if self.side_wheel(x, delta) || self.box_wheel(x, y, delta) {
@@ -3622,11 +3718,11 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
                 items.push(Item::new(4, I_EXPLORER, "Show in File Explorer"));
             }
         }
-        self.open_link_menu(target, items, x, y);
+        self.open_link_menu(target, items, x, y + self.s(8.0));
     }
 
     pub fn link_command(&mut self, cmd: u32) {
-        let Some(t) = self.ui.link_menu.as_ref().map(|m| m.target.clone()) else { return };
+        let Some(t) = self.ui.menu_link.clone() else { return };
         match (cmd, &t) {
             (1, Target::File { path, .. }) => win::shell_open(path),
             (1, _) => self.open_link(&t),
@@ -3660,7 +3756,10 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
 
     pub fn cursor_for(&self, x: f32, y: f32) -> u16 {
         // 0 arrow, 1 ibeam, 2 hand, 3 size-we, 4 size-ns
-        if let Some(c) = self.link_menu_cursor(x, y).or_else(|| self.chrome_note_cursor(x, y)) {
+        if self.menu_open() {
+            return 0;
+        }
+        if let Some(c) = self.share_card_cursor(x, y).or_else(|| self.chrome_note_cursor(x, y)) {
             return c;
         }
         if let Some(c) = self.find_file_cursor(x, y) {

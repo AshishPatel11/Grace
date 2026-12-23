@@ -167,6 +167,11 @@ pub fn load() -> Vec<Project> {
     std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
+/// The place `by` steps from `at` in a list of `n`, round and round.
+fn around(at: usize, by: i32, n: usize) -> usize {
+    (at as i32 + by).rem_euclid(n.max(1) as i32) as usize
+}
+
 impl App {
     fn save_projects(&self) {
         if let Ok(text) = serde_json::to_string_pretty(&self.projects) {
@@ -322,6 +327,33 @@ impl App {
         }
     }
 
+    /// Ctrl+Tab: the next tab of this project (`by` = -1: the one before). It never leaves
+    /// the project; Ctrl+` does that.
+    pub fn step_tab(&mut self, by: i32) {
+        let Some(group) = self.tabs.get(self.active).map(|t| t.group.clone()) else { return };
+        let tabs = self.tabs_in(&group);
+        if tabs.len() < 2 {
+            if self.open_projects().len() > 1 {
+                self.show_toast(format!("This is the only tab of {}. Ctrl+` goes to the next project.", self.project_label(&group)));
+            }
+            return;
+        }
+        let at = tabs.iter().position(|&i| i == self.active).unwrap_or(0);
+        self.activate(tabs[around(at, by, tabs.len())]);
+    }
+
+    /// Ctrl+`: the next project in the sidebar, at the tab where you left it.
+    pub fn step_project(&mut self, by: i32) {
+        let Some(group) = self.tabs.get(self.active).map(|t| t.group.clone()) else { return };
+        let open = self.open_projects();
+        if open.len() < 2 {
+            self.show_toast("Only one project is open.".into());
+            return;
+        }
+        let at = open.iter().position(|p| same(p, &group)).unwrap_or(0);
+        self.go_to_project(around(at, by, open.len()));
+    }
+
     /// 2 = asks you something, 1 = finished while you looked elsewhere, 0 = nothing.
     fn needs(&self, i: usize) -> u8 {
         match (self.tab_status(i), self.tabs[i].alert) {
@@ -407,12 +439,10 @@ impl App {
         }
         let mut items = vec![(SUB_START, "Move to project".to_string())];
         for (k, p) in list.iter().enumerate() {
-            items.push((MOVE_BASE + 1 + k as u32, self.project_label(p).replace('&', "&&")));
+            items.push((MOVE_BASE + 1 + k as u32, self.project_label(p)));
         }
         if back {
-            if !list.is_empty() {
-                items.push((0, String::new()));
-            }
+            items.push((0, String::new()));
             items.push((MOVE_BASE, "Back to its own folder's project".into()));
         }
         items.push((SUB_END, String::new()));
@@ -433,26 +463,32 @@ impl App {
     pub fn project_menu(&mut self, root: &str, x: i32, y: i32) {
         let n = self.tabs_in(root).len();
         let other = root == OTHER;
-        let mut items = vec![(1, "New Claude chat here".to_string()), (2, "New PowerShell tab here".into())];
-        items.extend(self.project_account_items(root));
-        items.push((0, String::new()));
-        items.push((3, "Rename project".into()));
+        let mut items = vec![(1, "New Claude chat here".to_string()), (2, "New PowerShell tab here".into()), (3, "Rename project".into())];
         if !other {
+            items.push((6, "Show folder in Explorer".into()));
             items.push((SUB_START, "Colour".into()));
             let now = self.project(root).map_or(0, |p| p.color % COLORS.len());
             for (k, (name, _)) in COLORS.iter().enumerate() {
                 items.push((COLOR_BASE + k as u32, if k == now { format!("{name}   (now)") } else { name.to_string() }));
             }
             items.push((SUB_END, String::new()));
-            items.push((4, "Move up".into()));
-            items.push((5, "Move down".into()));
-            items.push((0, String::new()));
-            items.push((6, "Show folder in Explorer".into()));
+        }
+        items.extend(self.project_account_items(root));
+        if !other {
             items.push((7, "Copy folder path".into()));
+            let open: Vec<String> = self.open_projects().into_iter().filter(|p| p != OTHER).collect();
+            let at = open.iter().position(|p| same(p, root)).unwrap_or(0);
+            if at > 0 {
+                items.push((4, "Move up".into()));
+            }
+            if at + 1 < open.len() {
+                items.push((5, "Move down".into()));
+            }
         }
         items.push((0, String::new()));
-        items.push((8, "Sleep all its tabs (frees their RAM)".into()));
-        items.push((9, format!("Close its {n} tab{}…", if n == 1 { "" } else { "s" })));
+        let mem: u64 = self.tabs_in(root).into_iter().map(|i| self.tab_mem(i)).sum();
+        items.push((8, if mem > 0 { format!("Sleep all tabs\tfrees {}", crate::procmon::fmt_bytes(mem)) } else { "Sleep all tabs".into() }));
+        items.push((9, if n == 1 { "Close its tab…".into() } else { format!("Close all {n} tabs…") }));
         self.ui.menu_project = root.to_string();
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Project });
     }
@@ -544,6 +580,11 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn round_and_round() {
+        assert_eq!((around(0, 1, 3), around(2, 1, 3), around(0, -1, 3), around(0, 1, 1)), (1, 0, 2, 0));
+    }
 
     #[test]
     fn worktrees_belong_to_their_main_repo() {

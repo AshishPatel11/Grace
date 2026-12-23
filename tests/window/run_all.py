@@ -7,7 +7,9 @@ import os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 # t2 and t3 go on with the window that t1 opened. The others start their own.
-GROUPS = {"view": ["t4"], "accounts": ["t6"], "find": ["t5"], "main": ["t1", "t2", "t3", "t1", "idle"], "chrome": ["t7"], "bar": ["t8"], "side": ["t9"]}
+# The long ones first. t9 last and alone: it checks that nothing is drawn at rest, and the RAM
+# number in the title bar changes while other tests start and stop programs.
+GROUPS = {"share": ["t10"], "view": ["t4"], "main": ["t1", "t2", "t3", "t1", "idle"], "accounts": ["t6"], "find": ["t5"], "menu": ["t11"], "save": ["t12"], "chrome": ["t7"], "bar": ["t8"], "side": ["t9"]}
 only = set(sys.argv[1:])
 here = os.path.dirname(os.path.abspath(__file__))
 failed, say = [], threading.Lock()
@@ -34,7 +36,7 @@ def group(name, scripts):
     run(name, stop)
 
 import gt  # one time, before the groups start: the stand-ins are shared
-gt.stand_in("fake_claude"); gt.stand_in("fake_claude_accounts")
+gt.stand_in("fake_claude"); gt.stand_in("fake_claude_accounts"); gt.stand_in("fake_devtunnel", "devtunnel")
 todo = {n: g for n, g in GROUPS.items() if not only or only & set(g)}
 with ThreadPoolExecutor(3) as pool:
     for f in [pool.submit(group, n, g) for n, g in todo.items()]:

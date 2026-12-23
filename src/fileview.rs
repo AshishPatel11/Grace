@@ -1322,7 +1322,7 @@ impl App {
             items.push((M_EDITOR, format!("Open in {}", self.editor_name())));
         }
         if let Some(a) = crate::links::ext_of(&path).and_then(|e| win::default_app(&e)) {
-            items.push((M_APP, format!("Open with {}", a.replace('&', "&&"))));
+            items.push((M_APP, format!("Open with {a}")));
         }
         items.extend([(M_PATH, "Copy path".into()), (M_EXPLORER, "Show in File Explorer".into()), (0, String::new())]);
         if self.tab_of(id).is_some_and(|t| self.tabs[t].root.leaves().len() > 1) {
@@ -1331,6 +1331,37 @@ impl App {
         items.extend([(M_CLOSE, "Close file\tCtrl+W".into()), (7, "Close all files\tCtrl+Shift+W".into())]);
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Pane(id) });
         true
+    }
+
+    pub fn file_path(&self, id: u64) -> Option<String> {
+        Some(self.view(id)?.doc()?.path.clone())
+    }
+
+    /// The buttons on top of a file's menu, the most important first.
+    pub fn file_quick(&self) -> Vec<(u32, String)> {
+        let q = |id: u32, name: &str| (id, name.to_string());
+        let editor = self.editor_name();
+        // Another editor than VS Code can be a whole path in the settings.
+        let editor = std::path::Path::new(editor.trim_matches('"')).file_stem().map_or(editor.clone(), |n| n.to_string_lossy().into_owned());
+        vec![q(1, "Copy"), q(M_ASK, "Ask Claude"), q(5, "Find"), q(M_PATH, "Copy path"), q(M_EDITOR, &editor)]
+    }
+
+    /// The icon for a line of a file's menu.
+    pub fn file_glyph(&self, cmd: u32) -> Option<char> {
+        Some(match cmd {
+            1 | M_PATH => '\u{E8C8}',
+            M_ASK => '\u{E8BD}',
+            5 => '\u{E721}',
+            M_LINE => '\u{E8AD}',
+            M_CHANGES => '\u{E74B}',
+            M_WRAP => '\u{E751}',
+            M_ALL => '\u{E762}',
+            M_EDITOR => '\u{E943}',
+            M_APP | 8 => '\u{E8A7}',
+            M_EXPLORER => '\u{EC50}',
+            M_CLOSE | 7 => '\u{E711}',
+            _ => return None,
+        })
     }
 
     pub fn file_command(&mut self, id: u64, cmd: u32) {
@@ -1651,7 +1682,7 @@ impl App {
     pub fn paint_file_tip(&self) {
         let (mx, my) = self.ui.mouse;
         let u = &self.ui;
-        if !matches!(u.drag, Drag::None) || u.link_menu.is_some() || u.finder.is_some() || u.diff.is_some() || u.modal.is_some() {
+        if !matches!(u.drag, Drag::None) || u.pop.is_some() || u.finder.is_some() || u.diff.is_some() || u.modal.is_some() {
             return;
         }
         let Some((id, r)) = self.pane_at(mx, my) else { return };

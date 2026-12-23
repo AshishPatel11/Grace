@@ -58,7 +58,7 @@ for f in (RECENT,LOG): f.unlink(missing_ok=True)
 # Opened before, on a network drive that is away. (These addresses are reserved: nobody has them.
 # Windows remembers for a while which ones did not answer, so each run takes others.)
 N=int(time.time()/7)%250+1; AWAY=rf"\\192.0.2.{N}\share\away.txt"; AWAY2=rf"\\198.51.100.{N}\share\away.txt"; RECENT.write_text(json.dumps([AWAY,str(L/"todo.txt"),str(L/"was here.txt")]))
-for f in ("session.json","projects.json"): (gt.ROOT/"appdata"/"Grace-dev"/f).unlink(missing_ok=True)
+for f in ("session.json","session.copy.json","projects.json"): (gt.ROOT/"appdata"/"Grace-dev"/f).unlink(missing_ok=True)
 gt.stop(); gt.start()
 try:
     chat=s(cmd="new_tab",profile="Claude",cwd=str(W))["index"]; time.sleep(1.2)

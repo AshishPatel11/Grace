@@ -1,11 +1,11 @@
-import json,re,time,subprocess,shutil,gt
+import json,re,time,subprocess,gt
 from pathlib import Path
 W=gt.ROOT/"work"/"viewer"
 def setup():
     if W.exists(): subprocess.run(["cmd","/c","rmdir","/s","/q",str(W)])
     (W/"src"/"auth").mkdir(parents=True); (W/"src"/"shop").mkdir(); (W/"docs").mkdir(); (W/"my notes").mkdir()
     src=gt.REPO/"src"
-    for a,b in (("app.rs","src/app.rs"),("render.rs","src/render.rs"),("../README.md","README.md")): shutil.copy(src/a,W/b)
+    for a,b in (("app.rs","src/app.rs"),("render.rs","src/render.rs"),("../README.md","README.md")): (W/b).write_bytes((src/a).read_bytes().replace(b"\r\n",b"\n"))  # git may have made them CRLF
     (W/"src/auth/index.ts").write_text("import { verify } from './token';\n\nexport async function login(user: string, pass: string): Promise<Session> {\n  // The old check let empty passwords through.\n  if (!pass) throw new Error(`no password for ${user}`);\n  const token = await verify(user, pass, { retries: 3 });\n  return { user, token, at: Date.now() };\n}\n",encoding="utf-8")
     (W/"src/shop/index.ts").write_text("export const cart = [];\n")
     (W/"my notes/plan.md").write_text("# Plan\n\nShip it.\n")
@@ -26,7 +26,7 @@ def chat(folder,name,status="idle"):
     (gt.CLAUDE/"sessions"/f"{m[1]}.json").write_text(json.dumps(dict(sessionId=sid,name=name,status=status,waitingFor="",cwd=str(folder))))
     return r["index"]
 def fresh_start(w=1280,h=780):
-    for f in ('session.json','projects.json'): (gt.ROOT/'appdata'/'Grace-dev'/f).unlink(missing_ok=True)
+    for f in ('session.json','session.copy.json','projects.json'): (gt.ROOT/'appdata'/'Grace-dev'/f).unlink(missing_ok=True)
     for f in (gt.CLAUDE/'sessions').glob('*.json'): f.unlink()
     gt.start(w,h)
 def state(): return gt.send(cmd="file")

@@ -316,6 +316,7 @@ impl App {
             }
         }
         self.paint_tooltip();
+        self.paint_share_tip();
         self.paint_file_tip();
         self.paint_preview();
         self.paint_diff();
@@ -323,8 +324,9 @@ impl App {
         self.paint_find_file();
         self.paint_chrome_note();
         self.paint_name_box();
-        self.paint_link_menu();
         self.paint_toast();
+        self.paint_menu();
+        self.paint_share_card();
         self.paint_modal();
         self.schedule_blink();
         self.frame_us.push_back(t0.elapsed().as_micros() as u64);
@@ -940,7 +942,7 @@ impl App {
 
     fn paint_tooltip(&self) {
         let (mx, my) = self.ui.mouse;
-        if !matches!(self.ui.drag, Drag::None) || my > self.bar_h() {
+        if !matches!(self.ui.drag, Drag::None) || my > self.bar_h() || self.menu_open() {
             return;
         }
         let mut lines: Vec<String> = Vec::new();
@@ -975,7 +977,7 @@ impl App {
                     fmt_bytes(self.refresh_gain(i))
                 ));
             } else if self.tab_mem(i) >= self.cfg.ram_warn_mb * 1_048_576 {
-                lines.push("Right-click the tab > Refresh chat or Sleep tab to free it.".into());
+                lines.push("Right-click the tab > Refresh chat or Sleep to free it.".into());
             }
         }
         if lines.is_empty() {

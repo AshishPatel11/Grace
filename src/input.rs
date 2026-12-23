@@ -88,3 +88,9 @@ pub fn special(vk: u16, shift: bool, ctrl: bool, alt: bool, app_cursor: bool) ->
         _ => return None,
     })
 }
+/// The key above Tab: ` on an English keyboard, another letter on others, so ask Windows.
+pub fn key_over_tab() -> u16 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VSC_TO_VK};
+    unsafe { MapVirtualKeyW(0x29, MAPVK_VSC_TO_VK) as u16 }
+}
+

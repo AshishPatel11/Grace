@@ -2,7 +2,7 @@
 //!
 //! Settings live in `%APPDATA%\Grace\config.toml`. The first run writes a
 //! commented default file, so the user can see every option.
-//! Open tabs are saved to `%APPDATA%\Grace\session.json` when the window closes.
+//! Open tabs are saved to `%APPDATA%\Grace\session.json` while Grace runs (saver.rs).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -66,6 +66,9 @@ pub struct Config {
     /// Push to talk: hold Right Alt to talk, let go to type it. (A quick tap, or Right
     /// Alt used with another key, like AltGr+E, types nothing.)
     pub voice_hold: bool,
+    /// Microsoft's dev tunnels tool, for sharing a dev server with a link (share.rs).
+    /// "" = Grace finds it. Else the full path of devtunnel.exe.
+    pub devtunnel: String,
     pub profiles: Vec<Profile>,
 }
 
@@ -127,6 +130,7 @@ impl Default for Config {
             voice_model: "base.en".into(),
             voice_language: String::new(),
             voice_hold: true,
+            devtunnel: String::new(),
             profiles,
         }
     }
@@ -219,7 +223,7 @@ pub fn load_config() -> Config {
 fn default_file_text(cfg: &Config) -> String {
     let body = toml::to_string_pretty(cfg).unwrap_or_default();
     format!(
-        "# Grace settings. Save this file, then restart Grace (or right-click a tab > Reload settings).\n\
+        "# Grace settings. Save this file, then restart Grace (or the arrow next to + > Reload settings).\n\
          #\n\
          # font_size        : points. Ctrl+= / Ctrl+- also change it for this run.\n\
          # scrollback_lines : old lines kept per pane. More lines = more RAM.\n\
@@ -231,6 +235,7 @@ fn default_file_text(cfg: &Config) -> String {
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\
          # voice_language   : like \"en-IN\" for Windows' modern engine. \"\" = Windows' speech language.\n\
          # voice_hold       : hold Right Alt to talk, let go to type it (push to talk).\n\
+         # devtunnel        : full path of devtunnel.exe (sharing a dev server). \"\" = Grace finds it.\n\
          # profiles         : what a new tab runs. default_profile picks the one for Ctrl+Shift+T.\n\n{body}"
     )
 }
@@ -277,6 +282,9 @@ pub struct SavedPane {
     pub cwd: Option<String>,
     pub claude_session: Option<String>,
     pub claude_name: Option<String>,
+    /// What runs here when that chat is not on disk (nothing was written in it yet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_chat: Option<String>,
     /// See `Pane::account` and `Pane::agreed`. Not written for the normal account.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub account: String,
@@ -289,21 +297,9 @@ pub struct SavedPane {
     pub file: usize,
 }
 
-pub fn session_path() -> PathBuf {
-    data_dir().join("session.json")
-}
+/// The open tabs, twice with the same content (saver.rs). The first one that is whole counts.
+pub const SESSION_FILES: [&str; 2] = ["session.json", "session.copy.json"];
 
 pub fn load_session() -> Option<SavedSession> {
-    let text = std::fs::read_to_string(session_path()).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-pub fn save_session(s: &SavedSession) {
-    if let Ok(text) = serde_json::to_string_pretty(s) {
-        // Write to a temp file first, so a crash mid-write never leaves a broken file.
-        let tmp = data_dir().join("session.json.tmp");
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, session_path());
-        }
-    }
+    crate::saver::read(&data_dir())
 }

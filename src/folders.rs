@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app::{App, Deferred, MenuCtx};
+use crate::app::{App, Deferred, MenuCtx, SUB_HEAD};
 use crate::config::Config;
 
 const MAX_RECENT: usize = 8;
@@ -100,7 +100,13 @@ impl App {
         list.retain(|d| skip.map_or(true, |s| !d.eq_ignore_ascii_case(s)));
         list.truncate(MAX_RECENT);
         self.ui.folder_menu = list.clone();
-        list.into_iter().enumerate().map(|(i, d)| (200 + i as u32, format!("Open Claude in   {d}"))).collect()
+        let line = |(i, d): (usize, String)| {
+            let p = std::path::Path::new(&d);
+            let name = p.file_name().map_or(d.clone(), |n| n.to_string_lossy().into_owned());
+            let inside = p.parent().map_or(String::new(), |u| crate::menu::short_path(&u.to_string_lossy(), 28));
+            (200 + i as u32, format!("{name}\t{inside}"))
+        };
+        list.into_iter().enumerate().map(line).collect()
     }
 
     /// The menu of the folder button under a Claude tab.
@@ -109,7 +115,7 @@ impl App {
         let mut items = vec![(1, "Open Claude in another folder…\tCtrl+Shift+O".to_string())];
         let recent = self.recent_items(here.as_deref());
         if !recent.is_empty() {
-            items.push((0, String::new()));
+            items.push((SUB_HEAD, "Open Claude in".into()));
             items.extend(recent);
         }
         if here.is_some() {
@@ -126,6 +132,9 @@ impl App {
     pub fn folder_items_for_new_tab(&mut self) -> Vec<(u32, String)> {
         let mut items = vec![(101, "Claude in another folder…\tCtrl+Shift+O".to_string())];
         let recent = self.recent_items(None);
+        if !recent.is_empty() {
+            items.push((SUB_HEAD, "Open Claude in".into()));
+        }
         items.extend(recent.into_iter().take(5));
         items
     }
