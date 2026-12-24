@@ -19,7 +19,8 @@ Grace is being made ready for everybody: free, open source, MIT.
 | Links: only web and mail links open, programs are shown in their folder | Done, window tests |
 | MIT licence, licences of others, privacy, security, contributing | Done |
 | New logo: the ring (`assets/logo/`) | Done |
-| Test and release builds on GitHub (`.github/workflows`) | Written, not tried yet |
+| Test build on GitHub (`test.yml`) | Works |
+| Release build on GitHub (`release.yml`) | Written, not tried yet: it needs a version tag |
 | Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` (`src/sleep.rs`) | Done, window tests. How it came out: `docs/sleep-options/built/` |
 | Website | Done apart from its open points, not online |
 
