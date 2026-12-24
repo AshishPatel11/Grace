@@ -300,6 +300,7 @@ pub struct App {
     /// The account each chat used last, when it is not the normal one.
     pub chat_accounts: HashMap<String, String>,
     pub side: crate::sidebar::Side,
+    pub limits: crate::limits::Panel,
     pub panes: HashMap<u64, Pane>,
     next_id: u64,
     pub(crate) tx: Sender<AppEvent>,
@@ -377,6 +378,7 @@ impl App {
             chat_accounts: crate::accounts::load_chats(),
             roots: HashMap::new(),
             side: Default::default(),
+            limits: Default::default(),
             panes: HashMap::new(),
             next_id: 1,
             tx,
@@ -443,6 +445,7 @@ impl App {
             self.side.open = open;
             self.side.width = w;
         }
+        self.limits.open = saved.as_ref().is_some_and(|s| s.limits_open);
         if let Some(s) = saved.filter(|s| !s.tabs.is_empty()) {
             for t in &s.tabs {
                 let root = self.build_saved(&t.layout);
@@ -514,7 +517,7 @@ impl App {
                 maximized: wp.showCmd == SW_SHOWMAXIMIZED.0 as u32 || wp.showCmd == SW_SHOWMINIMIZED.0 as u32 && wp.flags.contains(WPF_RESTORETOMAXIMIZED),
             }
         });
-        SavedSession { window, tabs, active: self.active, sidebar: Some((self.side.open, self.side.width)) }
+        SavedSession { window, tabs, active: self.active, sidebar: Some((self.side.open, self.side.width)), limits_open: self.limits.open }
     }
 
     fn save_node(&self, n: &Node, running: bool) -> SavedNode {
@@ -601,11 +604,12 @@ impl App {
             let chat = p.dormant.as_ref().and_then(|d| d.claude_session.as_ref());
             chat.is_some() && chat == p.agreed.as_ref()
         };
+        let with_status = self.with_status(&cmd);
         let res = spawn(SpawnArgs {
             pane: id,
             account: &account,
             agreed,
-            cmd: &cmd,
+            cmd: &with_status,
             cwd: cwd.as_deref(),
             cols,
             lines,
@@ -1397,7 +1401,9 @@ impl App {
         let mut paint = crate::pane::take_output_dirty();
         let before = self.bar_signature();
         while let Ok(ev) = self.rx.try_recv() {
-            if !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_)) {
+            // A chat says its status again and again. `on_status` knows whether it is new.
+            let status = matches!(&ev, AppEvent::Ipc(r) if r.json["cmd"] == "status");
+            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_)) {
                 paint = true;
             }
             match ev {
@@ -1415,7 +1421,11 @@ impl App {
                 }
                 AppEvent::Exited(id, pid) => self.on_exit(id, pid),
                 AppEvent::Clipboard(s) => win::set_clipboard_text(self.hwnd, &s),
-                AppEvent::Stats(snap) => self.on_stats(snap),
+                AppEvent::Stats(snap) => {
+                    let net = snap.net;
+                    self.on_stats(snap);
+                    paint |= self.limits_tick(net);
+                }
                 AppEvent::Ipc(req) => {
                     let out = self.on_ipc(&req.json);
                     let _ = req.reply.send(out.to_string());
@@ -1455,6 +1465,7 @@ impl App {
             }
             p.stats = Default::default();
             p.prev_status = None;
+            p.status = None;
             let shell = self.cfg.fallback_shell.clone();
             self.start_pane(id, Some(shell), true);
             return;
@@ -1836,6 +1847,19 @@ impl App {
                     .collect();
                 json!({"ok": true, "open": self.side.open, "width": self.side_w(), "rows": rows, "moving": self.side.moving(), "scroll": self.side.scroll(), "scale": self.gfx.scale,
                        "toggle": r4(self.side.toggle), "pill": r4(self.side.pill), "foot": r4(self.side.foot), "need_you": self.asking_count()})
+            }
+            // Claude's status line command has the newest numbers (limits.rs).
+            "status" => {
+                self.on_status(j);
+                json!({"ok": true})
+            }
+            // The limits in the sidebar (tests): "open": true/false opens or closes them.
+            "limits" => {
+                if j.get("open").and_then(|v| v.as_bool()).is_some_and(|open| open != self.limits.open) {
+                    self.toggle_limits();
+                }
+                self.layout_bar();
+                self.limits_state()
             }
             // Jump to the next chat that needs you (Ctrl+Shift+A).
             "attention" => {
@@ -3786,7 +3810,7 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
             return c;
         }
         if let Some(b) = self.box_at(x, y) {
-            return if b.mic.contains(x, y) { 2 } else { 1 };
+            return if b.mic.contains(x, y) || b.send.contains(x, y) { 2 } else { 1 };
         }
         if let Some(t) = self.toolbar_at(x, y) {
             let port = t.ports[..t.n_ports].iter().any(|(r, _)| r.contains(x, y));

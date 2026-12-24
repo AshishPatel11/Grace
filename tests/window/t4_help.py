@@ -29,7 +29,13 @@ def fresh_start(w=1280,h=780):
     for f in ('session.json','session.copy.json','projects.json'): (gt.ROOT/'appdata'/'Grace-dev'/f).unlink(missing_ok=True)
     for f in (gt.CLAUDE/'sessions').glob('*.json'): f.unlink()
     gt.start(w,h)
-def state(): return gt.send(cmd="file")
+def state():
+    # When a file opens or closes, the places of the file tabs are unknown until the next frame.
+    for _ in range(50):
+        s=gt.send(cmd="file")
+        if not s.get("files") or s.get("tabs"): break
+        time.sleep(.02)
+    return s
 def wait(f,secs=5):
     t=time.time()
     while time.time()-t<secs:

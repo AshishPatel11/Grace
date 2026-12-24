@@ -59,6 +59,9 @@ users build for themselves. Nothing here is tested in Grace yet.
 5. **Decision desk.** Every question, plan and permission of all chats in one list, answered
    with one key. Through hooks. Medium. Open: does Claude's own dialog keep working meanwhile?
 
+Built: the limits of every account in the sidebar, model and context under the chat
+(`src/limits.rs`). Not tried with several real accounts yet.
+
 Built: share a dev server with a link (`src/share.rs`, Microsoft's dev tunnels). Not tried with a real sign-in yet.
 
 After that: "why is this line here?" (a line -> the chat and message that wrote it), a replay that

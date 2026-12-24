@@ -317,6 +317,7 @@ impl App {
         }
         self.paint_tooltip();
         self.paint_share_tip();
+        self.paint_limits_tip();
         self.paint_file_tip();
         self.paint_preview();
         self.paint_diff();

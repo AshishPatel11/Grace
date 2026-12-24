@@ -351,6 +351,8 @@ pub struct Pane {
     pub cache: RowCaches,
     pub stats: PaneStats,
     pub prev_status: Option<String>,
+    /// What its Claude says about itself: model, context (limits.rs).
+    pub status: Option<crate::limits::ChatStatus>,
     pub closing: bool,
     pub exited: bool,
     pub slot: Option<Arc<Mutex<Option<EventLoopSender>>>>,
@@ -405,6 +407,7 @@ impl Pane {
             cache: Default::default(),
             stats: PaneStats::default(),
             prev_status: None,
+            status: None,
             closing: false,
             exited: false,
             slot: None,

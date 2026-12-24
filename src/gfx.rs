@@ -86,6 +86,8 @@ pub struct Gfx {
     /// Windows' icon font (Segoe Fluent Icons, or Segoe MDL2 Assets on Windows 10), centred.
     pub icons: IDWriteTextFormat,
     /// The same at text size, for icons inside a line of small text.
+    /// For buttons with small words (the bar under a tab).
+    pub icons_mid: IDWriteTextFormat,
     pub icons_small: IDWriteTextFormat,
     pub icons_big: IDWriteTextFormat,
     face: IDWriteFontFace,
@@ -99,6 +101,10 @@ pub struct Gfx {
     pub family: String,
     coverage: RefCell<HashMap<char, bool>>,
     /// Shaped text pieces, shared by all panes (two generations, ~4000 pieces max).
+    /// How wide a text is, for each font (by its address). Asked many times in every frame.
+    widths: RefCell<HashMap<usize, HashMap<String, f32>>>,
+    /// Texts of `text_kept`, ready to draw, for each font and size of the box.
+    kept: RefCell<HashMap<(usize, u32, u32), HashMap<String, IDWriteTextLayout>>>,
     seg_cache: RefCell<(HashMap<(Vec<u16>, u8), IDWriteTextLayout>, HashMap<(Vec<u16>, u8), IDWriteTextLayout>)>,
     /// Symbols and emoji drawn once into small pictures (colour glyphs are slow to draw every frame).
     bmp_cache: RefCell<(HashMap<BmpKey, Pic>, HashMap<BmpKey, Pic>)>,
@@ -240,6 +246,7 @@ impl Gfx {
                 heads: vec![dummy.clone(), dummy.clone()],
                 boxf: dummy.clone(),
                 icons: dummy.clone(),
+                icons_mid: dummy.clone(),
                 icons_small: dummy.clone(),
                 icons_big: dummy,
                 face,
@@ -252,6 +259,8 @@ impl Gfx {
                 font_pt,
                 family: family.to_string(),
                 coverage: RefCell::new(HashMap::new()),
+                widths: Default::default(),
+                kept: Default::default(),
                 seg_cache: RefCell::new(Default::default()),
                 bmp_cache: RefCell::new(Default::default()),
                 pics: RefCell::new(HashMap::new()),
@@ -294,6 +303,9 @@ impl Gfx {
     }
 
     fn rebuild_fonts(&mut self) -> Result<()> {
+        // New fonts can get the addresses of the old ones.
+        self.widths.borrow_mut().clear();
+        self.kept.borrow_mut().clear();
         *self.seg_cache.borrow_mut() = Default::default();
         *self.bmp_cache.borrow_mut() = Default::default();
         unsafe {
@@ -347,6 +359,7 @@ impl Gfx {
             self.ui_title = self.ui_format_in(big, 16.0 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?;
             let icon_font = if self.has_family("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" };
             self.icons = self.ui_format_in(icon_font, 14.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
+            self.icons_mid = self.ui_format_in(icon_font, 13.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.icons_small = self.ui_format_in(icon_font, 10.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.icons_big = self.ui_format_in(icon_font, 16.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.heads = vec![
@@ -576,37 +589,37 @@ impl Gfx {
         unsafe { self.dw.CreateTextLayout(s, &self.boxf, width.max(10.0), 100_000.0).ok() }
     }
 
-    /// A small microphone: a rounded body, a U-shaped holder, a stem and a foot.
-    pub fn mic(&self, cx: f32, cy: f32, h: f32, c: Rgb) {
-        let bw = h * 0.36;
-        let bh = h * 0.56;
-        let top = cy - h / 2.0;
-        self.round(Rect::new(cx - bw / 2.0, top, bw, bh), bw / 2.0, c, 1.0);
-        let th = (h * 0.09).max(1.2);
-        let r = h * 0.32;
-        let y = top + bh * 0.55;
-        let (Some(rt), Ok(geo)) = (&self.rt, unsafe { self.d2d.CreatePathGeometry() }) else { return };
-        unsafe {
-            let Ok(sink) = geo.Open() else { return };
-            sink.BeginFigure(Vector2 { X: cx - r, Y: y }, windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_HOLLOW);
-            sink.AddArc(&D2D1_ARC_SEGMENT {
-                point: Vector2 { X: cx + r, Y: y },
-                size: windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F { width: r, height: r },
-                rotationAngle: 0.0,
-                sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-                arcSize: D2D1_ARC_SIZE_SMALL,
-            });
-            sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_OPEN);
-            if sink.Close().is_err() {
-                return;
-            }
-            rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            rt.DrawGeometry(&geo, self.brush(c, 1.0), th, None);
-            rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
-        }
-        let bottom = cy + h / 2.0;
-        self.line(cx, y + r, cx, bottom - th / 2.0, th, c);
-        self.line(cx - bw * 0.7, bottom - th / 2.0, cx + bw * 0.7, bottom - th / 2.0, th, c);
+    /// Windows' own icon in the middle of `r`, in the size for buttons with small words.
+    pub fn icon(&self, glyph: &str, r: Rect, c: Rgb) {
+        use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE};
+        let Some(rt) = &self.rt else { return };
+        let w = 18.0 * self.scale;
+        // The smoothing for words gives thin lines blue and brown edges.
+        unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
+        self.text(glyph, &self.icons_mid, Rect::new((r.cx() - w / 2.0).round(), (r.cy() - w / 2.0).round(), w, w), c);
+        unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE) };
+    }
+
+    /// What git tools draw for a change: a box with a plus and a minus.
+    pub fn icon_diff(&self, r: Rect, c: Rgb, plus: Rgb, minus: Rgb) {
+        let s = self.scale;
+        let (cx, cy, h) = (r.cx().round(), r.cy().round(), (6.0 * s).round());
+        let th = (1.1 * s).round().max(1.0);
+        self.outline(Rect::new(cx - h, cy - h, 2.0 * h, 2.0 * h), 2.5 * s, c, 1.0 * s);
+        let arm = (2.0 * s).round();
+        let (px, py, my) = (cx - th / 2.0, cy - (1.0 * s).round() - th / 2.0, cy + (3.0 * s).round());
+        self.fill(Rect::new(px - arm, py, 2.0 * arm + th, th), plus);
+        self.fill(Rect::new(px, py - arm, th, 2.0 * arm + th), plus);
+        self.fill(Rect::new(px - arm, my, 2.0 * arm + th, th), minus);
+    }
+
+    /// And for a commit: a dot on a line.
+    pub fn icon_commit(&self, r: Rect, c: Rgb) {
+        let s = self.scale;
+        let (cx, cy, rad, w) = (r.cx(), r.cy().round() + 0.5, 2.9 * s, 1.2 * s);
+        self.ring(cx, cy, rad, w, c, 1.0);
+        self.stroke(&[(cx - 6.2 * s, cy), (cx - rad, cy)], w, c, 1.0);
+        self.stroke(&[(cx + rad, cy), (cx + 6.2 * s, cy)], w, c, 1.0);
     }
 
     fn wic(&self) -> Option<windows::Win32::Graphics::Imaging::IWICImagingFactory> {
@@ -1007,6 +1020,32 @@ impl Gfx {
         self.moved(cx, cy, |rt| unsafe { rt.DrawGeometry(&geo, self.brush(c, a), width, self.round_ends.as_ref()) });
     }
 
+    /// A part of a ring (`part` = 0 to 1), from the top to the right and around.
+    pub fn arc(&self, cx: f32, cy: f32, radius: f32, width: f32, part: f32, c: Rgb, a: f32) {
+        use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D_SIZE_F};
+        let step = (part.clamp(0.0, 1.0) * 100.0).round() as u8;
+        match step {
+            0 => return,
+            100 => return self.ring(cx, cy, radius, width, c, a),
+            _ => {}
+        }
+        // A shape for each percent, kept like the others.
+        let geo = self.shape_of(100 + step, radius, |sink| unsafe {
+            let turn = step as f32 / 100.0 * std::f32::consts::TAU;
+            sink.BeginFigure(Vector2 { X: 0.0, Y: -radius }, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink.AddArc(&D2D1_ARC_SEGMENT {
+                point: Vector2 { X: radius * turn.sin(), Y: -radius * turn.cos() },
+                size: D2D_SIZE_F { width: radius, height: radius },
+                rotationAngle: 0.0,
+                sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                arcSize: if step > 50 { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+            });
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        let Some(geo) = geo else { return };
+        self.moved(cx, cy, |rt| unsafe { rt.DrawGeometry(&geo, self.brush(c, a), width, self.round_ends.as_ref()) });
+    }
+
     /// Lines from point to point with round ends and corners.
     pub fn stroke(&self, pts: &[(f32, f32)], width: f32, c: Rgb, a: f32) {
         let Some(rt) = &self.rt else { return };
@@ -1205,6 +1244,27 @@ impl Gfx {
         }
     }
 
+    /// The same as `text_a`, for words that stay for many frames: they are laid out only once.
+    pub fn text_kept(&self, s: &str, fmt: &IDWriteTextFormat, r: Rect, c: Rgb, a: f32) {
+        let Some(rt) = &self.rt else { return };
+        let key = (windows::core::Interface::as_raw(fmt) as usize, r.w.to_bits(), r.h.to_bits());
+        let mut kept = self.kept.borrow_mut();
+        if kept.len() > 200 {
+            // Something moved or got another size many times.
+            kept.clear();
+        }
+        let box_ = kept.entry(key).or_default();
+        if !box_.contains_key(s) {
+            if box_.len() > 100 {
+                box_.clear();
+            }
+            let Ok(l) = (unsafe { self.dw.CreateTextLayout(&wstr(s), fmt, r.w.max(0.0), r.h.max(0.0)) }) else { return };
+            box_.insert(s.to_string(), l);
+        }
+        let how = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP;
+        unsafe { rt.DrawTextLayout(Vector2 { X: r.x, Y: r.y }, &box_[s], self.brush(c, a), how) };
+    }
+
     /// One line of text drawn `k` times its size (while something grows). It starts at `x`
     /// and its middle is at `cy`; `w` is the room it has.
     pub fn text_grow(&self, s: &str, fmt: &IDWriteTextFormat, x: f32, cy: f32, w: f32, k: f32, c: Rgb, a: f32) {
@@ -1218,6 +1278,24 @@ impl Gfx {
     }
 
     pub fn measure(&self, s: &str, fmt: &IDWriteTextFormat) -> f32 {
+        let font = windows::core::Interface::as_raw(fmt) as usize;
+        if let Some(w) = self.widths.borrow().get(&font).and_then(|m| m.get(s)) {
+            return *w;
+        }
+        let w = self.measure_new(s, fmt);
+        // Long texts are rarely asked twice. The rest are a few hundred: names, labels, numbers.
+        if s.len() <= 80 {
+            let mut all = self.widths.borrow_mut();
+            let m = all.entry(font).or_default();
+            if m.len() >= 1000 {
+                m.clear();
+            }
+            m.insert(s.to_string(), w);
+        }
+        w
+    }
+
+    fn measure_new(&self, s: &str, fmt: &IDWriteTextFormat) -> f32 {
         unsafe {
             let ws = wstr(s);
             match self.dw.CreateTextLayout(&ws, fmt, 10_000.0, 100.0) {

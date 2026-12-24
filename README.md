@@ -54,7 +54,7 @@ about once a second just to show the git branch. Grace only draws when something
   - **Rich input** (Ctrl+Shift+I): opens a Word-like typing box for that tab. Off by default.
     It edits like Word: click to put the cursor, drag / double-click / triple-click to select,
     Shift+arrows, Ctrl+arrows (word by word), Ctrl+Backspace, Ctrl+A, Ctrl+C / X / V, Ctrl+Z / Ctrl+Y,
-    Home / End, Shift+Enter for a new line, Enter sends. Ctrl+Up / Ctrl+Down bring back messages
+    Home / End, Shift+Enter for a new line, Enter or the round button sends. Ctrl+Up / Ctrl+Down bring back messages
     you sent from the box.
     - When the box is empty, Enter, arrows, Tab and Backspace go to Claude, so Claude's own menus work.
     - Esc, Shift+Tab, PgUp/PgDn and Alt+keys (Alt+V = paste a picture) always go to Claude.
@@ -222,6 +222,21 @@ about once a second just to show the git branch. Grace only draws when something
     and keys are not copied to an extra account.
   - Grace never opens or copies your logins, and never changes the account by itself.
     (`src/accounts.rs`)
+- **Limits, model and context in Grace, not in the chat** (`src/limits.rs`). Claude's status line
+  takes no room in the chat any more, except one empty line that Claude always keeps.
+  - Under the projects: a ring for each account. Outside = the 5-hour limit, inside = the week.
+    Green, amber from 60%, red from 85%. Point at a ring for the numbers.
+  - Click the line to open it: the numbers of every account and when they start again, or
+    "full in 40m" when you use it too fast.
+  - In the bar under a tab, first and brightest: model, effort, and how full the context is.
+    Then the buttons. Quiet at the right end: your pace (does the 5-hour limit last?), the network
+    speed and the last commit. With less room they get shorter; point at them to see everything.
+    The speed is measured every 3 seconds, not while Grace is minimized. git runs once for each
+    new commit.
+  - The numbers come from Claude itself, while a chat of that account runs. An account without a
+    chat shows its last numbers, and later "seen 3h ago". Grace reads no login to ask for more.
+  - Your own `statusLine` setting is not changed: outside Grace you still have it. In Grace too,
+    with `status_in_grace = false`.
 - **Claude in Chrome with several accounts.** The extension can be signed in to one account per
   Chrome profile. So give each account its own Chrome profile (Accounts > the account > Chrome
   profile) and keep them all open. "How to set up Chrome…" shows the steps. (`src/chrome.rs`)
@@ -346,6 +361,8 @@ the ⌄ next to + > Reload settings.
 - `fast_symbols` (default true): the symbol/emoji picture cache. Set false if symbols look wrong.
 - `input_box` (default false): open the Rich input box under Claude tabs from the start.
 - `toolbar` (default true): the bar with the mic and Rich input buttons under Claude tabs.
+- `status_in_grace` (default true): limits, model and context show in Grace. `false` = your own
+  status line in the chat, and no limits in the sidebar. Counts for chats you start after that.
 - `instant_typing` (default true): show typed letters before Claude draws them.
 - `thumbnails` (default true): small pictures at the right edge, click to open big.
 - `mouse_select` (default true): a drag selects text even when the program uses the mouse.
@@ -381,6 +398,10 @@ shows what it heard so far, `{"cmd":"voice_heard","text":"..."}` pretends it hea
 Sharing a port: `{"cmd":"share"}` tells what is shared and what the card shows, `"do":"open","port":3000`
 opens the card, `"do":"click","button":"Copy"` presses a button, `"do":"age","port":3000,"secs":31` lets
 time pass. The variable `GRACE_DEVTUNNEL` sets a stand-in for the tool; then nothing opens or is copied for real.
+
+Limits: `{"cmd":"limits"}` tells what the sidebar and the bar show, `"open":true` / `false` opens and
+closes them. `grace --dev --status` with Claude's JSON on its input is what Claude itself runs
+(`GRACE_PANE` says for which pane).
 
 To update the installed copy while it is running: rename `grace.exe` to `grace.old.exe`
 (Windows allows renaming a running program), copy the new one in, and restart Grace when convenient.

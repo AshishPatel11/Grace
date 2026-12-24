@@ -54,5 +54,5 @@ for sc in (1.5,2.0):
     s(cmd="scale",to=sc); gt.size(1800,1000); mv(1700,600); go("Fix the login redirect"); mv(1700,600); time.sleep(.4); im=Image.open(gt.shot("h_scale")).convert("RGB"); w=int(side()["width"]); im.crop((0,0,w+230,960)).save(gt.SHOTS/f"glass_{int(sc*100)}.png")
 s(cmd="scale",to=1.0); gt.size(1280,780); s(cmd="side",open=False); mv(700,400); time.sleep(.5); gt.shot("glass_closed"); s(cmd="side",open=True); time.sleep(.12); gt.shot("glass_slide"); time.sleep(.4)
 # at rest: the cursor stops blinking 5 s after the last key, then nothing is drawn
-mv(700,400); time.sleep(8); s(cmd="list"); time.sleep(4); f=s(cmd="list")["frames"]; check("nothing drawn at rest",f<=2,f); print("frames in 4 s at rest:",f)
+mv(700,400); time.sleep(8); s(cmd="list"); time.sleep(4); f=s(cmd="list")["frames"]; check("at rest only the network speed (every 3 s) and the RAM number are drawn",f<=4,f); print("frames in 4 s at rest:",f)
 print(ok,"ok,",len(bad),"failed",bad); gt.stop()

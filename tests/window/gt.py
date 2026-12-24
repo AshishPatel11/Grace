@@ -146,6 +146,8 @@ def start(width=1280, height=780):
             break
         time.sleep(0.05)
     size(width, height)
+    # The tests count in pixels at 100%, also on a screen that is set to 125%.
+    send(cmd="scale", to=1.0)
     return p
 
 

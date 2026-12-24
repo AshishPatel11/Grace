@@ -31,7 +31,7 @@ An older Grace is probably installed here. Replace it with this version.
    cargo test -j 4
    ```
 
-   All 143 unit tests must pass. 6 "never used" and "unreachable" warnings are known.
+   All 167 unit tests must pass. 6 "never used" and "unreachable" warnings are known.
 4. **Put it in place.** This also works while Grace runs, because Windows lets you rename a
    running program. Pick another name if `grace.before.exe` is already there.
 
@@ -91,6 +91,8 @@ The user wants it premium and calm, like Apple's own apps.
 
 - Colour is a soft, see-through light that fades out. No bright fills, no solid blocks. The user
   turned down two versions for that: "distracting or bright", then "too solid".
+- The limits are option 2, "Rings", in `docs/limits-options/all-options.png`. How it came out:
+  `docs/limits-options/built.png`.
 - The chosen sidebar is option 1, "light from the icon", in
   `docs/sidebar-options/calm-colours.png`. How it came out: `docs/sidebar-options/built.png`.
 - Movement glides: 240-320 ms, colour about 160-180 ms. No springs, no zooms, no tilts.
@@ -113,6 +115,7 @@ The user wants it premium and calm, like Apple's own apps.
 | `src/share.rs`, `src/sharecard.rs` | Sharing a dev server with a link (Microsoft's dev tunnels), and its card |
 | `src/saver.rs` | Keeps the open tabs on disk while Grace runs. Only one Grace writes |
 | `src/menu.rs` | Every menu. The code that knows the actions writes plain lines (`Deferred::Menu`); this turns them into a card |
+| `src/limits.rs` | Claude's status in Grace: `grace --status` (what Claude runs), the limits of every account in the sidebar; model, context, pace, network and last commit in the bar under a tab |
 | `src/gfx.rs` | Drawing: `glow`, `lit_edge`, `app_icon` (cached picture), `grain` (hides rings in dark blends) |
 
 Good to know:
@@ -126,12 +129,15 @@ Good to know:
 - The window's own thread never asks the disk about a path that can be on a network drive. That
   can take 20 seconds.
 - Nothing in the sidebar moves while a mouse button is down. The card grows when it is let go.
+- Claude mixes the settings file Grace gives it (`claude-status.json`) with the user's own, key by
+  key. So a timer in the user's `statusLine` would count too, and the file sets its own. An empty
+  status line still takes one row; no way around it was found (Claude Code 2.1.357).
 - `set_scale`, the clock of a tab and more can be driven through the pipe in `--dev` (see
   "Testing a new build" in the README).
 
 ## Tests
 
-- `cargo test`: 160 tests.
+- `cargo test`: 167 tests.
 - `python tests/window/run_all.py`: real windows, driven through the test copy's pipe. Needs
   Python 3 with Pillow (`pip install pillow`), and a release build. See `tests/window/README.md`.
 

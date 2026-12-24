@@ -114,6 +114,7 @@ try:
     r=s(cmd="side"); w=r["width"]; before=(s(cmd="list")["tabs"],w)
     shell=s(cmd="new_tab",profile="PowerShell",cwd=str(L))["index"]; time.sleep(1.5); s(cmd="focus",tab=shell)
     b=ask(""); check("folder without git is walked",sorted(names(b))[:2]==["C:/x","x"] or {"todo.txt","deep/er/plan.md"}<=set(names(b)),names(b)); check("skips node_modules",b["files"]==2,b["files"])
+    wait(lambda:"PS " in lines(shell),15)  # PowerShell can take a while to start
     dump0=lines(shell); act0=[t["active"] for t in s(cmd="list")["tabs"]]; W0=s(cmd="side")["width"]
     s(cmd="type",text="abc"); key(0x42,ctrl=True); key(9,ctrl=True); s(cmd="mouse",do="wheel",x=700,y=700,delta=120); s(cmd="mouse",do="down",x=700,y=730,button=2); s(cmd="mouse",do="up",x=700,y=730,button=2)
     check("a right click outside closes it",not box()["open"])

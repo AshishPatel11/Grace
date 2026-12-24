@@ -22,11 +22,15 @@ def again(): gt.start(); time.sleep(.5); return tabs()
 def named(folder, name, status="idle"):
     """A chat with a name. (Grace takes its name from what the program calls itself.)"""
     i = chat(W / folder, name, status); s(cmd="send", tab=i, text=name + "\r")
-    wait(lambda: s(cmd="list")["tabs"][i - 1]["title"] == name); return i
+    wait(lambda: s(cmd="list")["tabs"][i - 1]["title"] == name)
+    # Grace looks for new programs every 4th second, so it can take that long to know the chat.
+    wait(lambda: s(cmd="list")["tabs"][i - 1]["claude_session"], 7); return i
 def ids():
     """The chats in the saved file."""
-    try: j = json.loads(FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError): return None
+    for _ in range(20):
+        try: j = json.loads(FILE.read_text(encoding="utf-8")); break
+        except (OSError, ValueError): time.sleep(.02)  # Grace is just putting a new one in its place
+    else: return None
     out = []
     def go(n):
         if "Leaf" in n: out.append(n["Leaf"]["claude_session"])

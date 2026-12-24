@@ -1,7 +1,7 @@
 //! "Changes": the files changed in a tab's git folder (the viewer is in diffview.rs).
 //!
 //! The toolbar button only shows in a git folder (found by looking for a `.git` folder, no
-//! process). git runs only when you click it, never in the background (Warp ran a new
+//! process). git runs only when you click it, never on a timer (Warp ran a new
 //! PowerShell every second for its git info).
 
 use std::path::{Path, PathBuf};

@@ -41,6 +41,10 @@ pub struct Config {
     pub input_box: bool,
     /// A thin bar under each Claude tab with the mic and "Rich input" buttons.
     pub toolbar: bool,
+    /// Claude's status line shows in Grace and not in the chat: the limits of every account in
+    /// the sidebar, model and context in the bar under the chat (limits.rs). Off = the chat
+    /// has your own status line.
+    pub status_in_grace: bool,
     /// Letters typed into Claude's own input line show at once, before Claude draws them
     /// (Claude can stall for a few hundred ms in a long chat).
     pub instant_typing: bool,
@@ -122,6 +126,7 @@ impl Default for Config {
             fast_symbols: true,
             input_box: false,
             toolbar: true,
+            status_in_grace: true,
             instant_typing: true,
             thumbnails: true,
             chat_style: true,
@@ -230,6 +235,7 @@ fn default_file_text(cfg: &Config) -> String {
          # ram_warn_mb      : tab RAM badge turns amber above this, red above twice this.\n\
          # editor           : \"code\" opens clicked files in VS Code at the line. \"\" = default app.\n\
          # open_files_in    : Ctrl+click on a path: \"grace\" shows it next to the chat, \"editor\" opens your editor.\n\
+         # status_in_grace  : limits, model and context show in Grace. false = your own status line in the chat.\n\
          # voice_engine     : the mic. \"auto\" = Whisper on this PC (downloaded once, about 160 MB).\n\
          #                    Or Windows' engines: \"windows\", \"modern\", \"offline\", \"win+h\".\n\
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\
@@ -250,6 +256,9 @@ pub struct SavedSession {
     /// The project sidebar: open or not, and its width.
     #[serde(default)]
     pub sidebar: Option<(bool, f32)>,
+    /// The limits under the projects are open.
+    #[serde(default)]
+    pub limits_open: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]

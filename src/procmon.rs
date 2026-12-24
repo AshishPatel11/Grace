@@ -54,6 +54,8 @@ pub struct SysMem {
 pub struct Snapshot {
     pub panes: Vec<(u64, PaneStats)>,
     pub sys: SysMem,
+    /// Bytes a second, down and up (only while limits.rs shows them).
+    pub net: Option<(u64, u64)>,
 }
 
 struct Proc {
@@ -153,6 +155,51 @@ fn listening(buf: &mut Vec<u32>) -> HashMap<u32, Vec<u16>> {
     out
 }
 
+/// Bytes that came in and went out since Windows started, on the real network cards (a VPN's
+/// or a virtual PC's traffic also goes through one of those, so it is not counted twice).
+fn net_bytes() -> Option<(u64, u64)> {
+    use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    unsafe {
+        if GetIfTable2(&mut table).0 != 0 || table.is_null() {
+            return None;
+        }
+        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        // Bit 0: a real card. Bit 1: a filter on top of one, with the same bytes again.
+        let sum = rows.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 3 == 1).fold((0, 0), |s, r| (s.0 + r.InOctets, s.1 + r.OutOctets));
+        FreeMibTable(table as *const _);
+        Some(sum)
+    }
+}
+
+/// The network speed, measured over a few seconds while somebody looks at it.
+#[derive(Default)]
+struct NetSpeed {
+    last: Option<(std::time::Instant, (u64, u64))>,
+    speed: Option<(u64, u64)>,
+}
+
+impl NetSpeed {
+    fn tick(&mut self) -> Option<(u64, u64)> {
+        if !crate::limits::NET_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            *self = Self::default();
+            return None;
+        }
+        // The first number comes after a second, then one every 3 seconds.
+        if self.speed.is_some() && self.last.is_some_and(|l| l.0.elapsed() < Duration::from_millis(2900)) {
+            return self.speed;
+        }
+        let new = net_bytes()?;
+        if let Some((t, old)) = self.last {
+            let secs = t.elapsed().as_secs_f64().max(0.1);
+            let rate = |a: u64, b: u64| (b.saturating_sub(a) as f64 / secs) as u64;
+            self.speed = Some((rate(old.0, new.0), rate(old.1, new.1)));
+        }
+        self.last = Some((std::time::Instant::now(), new));
+        self.speed
+    }
+}
+
 fn sys_mem(self_mem: u64) -> SysMem {
     let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     unsafe {
@@ -222,10 +269,12 @@ pub fn start(targets: Arc<Mutex<Vec<Target>>>, tx: Sender<AppEvent>) {
             let mut last: Snapshot = Snapshot::default();
             let mut last_list: Vec<Target> = Vec::new();
             let mut tick: u64 = 0;
+            let mut net = NetSpeed::default();
             loop {
                 let list = targets.lock().unwrap().clone();
                 let full = tick % 4 == 0 || list != last_list;
                 tick += 1;
+                last.net = net.tick();
                 if !full {
                     for (_, st) in last.panes.iter_mut() {
                         if let Some(c) = st.claude.take() {
@@ -246,7 +295,7 @@ pub fn start(targets: Arc<Mutex<Vec<Target>>>, tx: Sender<AppEvent>) {
                 for (pid, p) in &procs {
                     kids.entry(p.ppid).or_default().push(*pid);
                 }
-                let mut snap = Snapshot::default();
+                let mut snap = Snapshot { net: last.net, ..Default::default() };
                 for (pane, root, dir) in list {
                     let mut st = PaneStats { root, ..Default::default() };
                     let Some(rp) = procs.get(&root) else {

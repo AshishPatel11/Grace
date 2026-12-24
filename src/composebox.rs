@@ -18,16 +18,24 @@ use windows::Win32::Graphics::DirectWrite::{IDWriteTextLayout, DWRITE_HIT_TEST_M
 use windows::Win32::UI::Input::KeyboardAndMouse::SetCapture;
 
 use crate::app::{App, Drag};
+use crate::gfx::Rgb;
 use crate::input::*;
 use crate::layout::Rect;
 use crate::theme::*;
+use crate::toolbar::{MIC_SLOT, SEND_SLOT};
 use crate::win;
 
 /// The box grows with the text up to this many lines, then scrolls.
 pub const MAX_LINES: usize = 8;
 const MARGIN: f32 = 10.0;
-const PAD_X: f32 = 10.0;
-const PAD_Y: f32 = 7.0;
+const PAD_X: f32 = 14.0;
+const PAD_Y: f32 = 10.0;
+/// The round buttons (mic, send), and their distance to the edge.
+const BTN: f32 = 26.0;
+const INSET: f32 = 7.0;
+const I_SEND: &str = "\u{E74A}";
+const WHITE: Rgb = Rgb::hex(0xFFFFFF);
+const QUIET: Rgb = Rgb::hex(0xA5ACBA);
 
 #[derive(Clone, Copy, Debug)]
 pub struct BoxHit {
@@ -37,6 +45,7 @@ pub struct BoxHit {
     /// Where the text is drawn (one text row per visible line).
     pub text: Rect,
     pub mic: Rect,
+    pub send: Rect,
 }
 
 /// One line of the laid-out text.
@@ -162,14 +171,16 @@ impl App {
     pub fn box_geometry(&mut self, id: u64, r: Rect) -> (BoxHit, usize) {
         let (m, px, py) = (self.s(MARGIN), self.s(PAD_X), self.s(PAD_Y));
         let ch = self.gfx.cell_h;
-        let mic = (ch + self.s(8.0)).round();
-        let tw = (r.w - 2.0 * m - 2.0 * px - mic - self.s(4.0)).max(40.0).floor();
+        let (btn, inset) = (self.s(BTN).round(), self.s(INSET).round());
+        let tw = (r.w - 2.0 * m - 2.0 * px - 2.0 * btn - self.s(2.0) - inset).max(40.0).floor();
         let lines = self.box_layout(id, tw).map(|l| lines_of(&l).len()).unwrap_or(1).clamp(1, MAX_LINES);
-        let h = (lines as f32 * ch + 2.0 * py).round();
+        let h = (lines as f32 * ch + 2.0 * py).max(btn + 2.0 * inset).round();
         let rect = Rect::new((r.x + m).round(), (r.bottom() - h - m).round(), (r.w - 2.0 * m).round(), h);
-        let text = Rect::new(rect.x + px, rect.y + py, tw, lines as f32 * ch);
-        let micr = Rect::new(rect.right() - mic - self.s(4.0), (text.bottom() - ch / 2.0 - mic / 2.0).round(), mic, mic);
-        (BoxHit { id, rect, text, mic: micr }, lines)
+        let text = Rect::new(rect.x + px, (rect.y + (h - lines as f32 * ch) / 2.0).round(), tw, lines as f32 * ch);
+        // The buttons stay at the bottom while the box grows.
+        let send = Rect::new(rect.right() - inset - btn, rect.bottom() - inset - btn, btn, btn);
+        let mic = Rect::new(send.x - self.s(2.0).round() - btn, send.y, btn, btn);
+        (BoxHit { id, rect, text, mic, send }, lines)
     }
 
     /// After the text changed: grow or shrink the box if the line count changed.
@@ -492,6 +503,14 @@ impl App {
             self.toggle_voice();
             return true;
         }
+        if b.send.contains(x, y) {
+            // The same as Enter. With nothing to send, the box only gets the keys.
+            if self.box_takes_keys() == Some(b.id) && !self.panes[&b.id].compose.is_empty() {
+                self.box_send(b.id);
+            }
+            self.invalidate();
+            return true;
+        }
         let pos = self.box_pos(b, x, y);
         let c = &mut self.panes.get_mut(&b.id).unwrap().compose;
         match count {
@@ -543,9 +562,7 @@ impl App {
 
     pub fn paint_boxes(&mut self) {
         let boxes = self.ui.boxes.clone();
-        let focus = self.focused_id();
         let takes = self.box_takes_keys();
-        let (mx, my) = self.ui.mouse;
         for b in boxes {
             let Some(l) = self.box_layout(b.id, b.text.w) else { continue };
             let lines = lines_of(&l);
@@ -567,12 +584,20 @@ impl App {
             let empty = c.is_empty();
             let passthrough = c.passthrough;
             let asking = p.claude_status() == Some("asking");
+            let claude = p.is_claude();
 
             let g = &self.gfx;
-            let radius = self.s(7.0);
-            g.round(b.rect, radius, CARD, 1.0);
-            let border = if active { ACCENT.mix(BORDER, 0.45) } else { BORDER };
-            g.outline(b.rect, radius, border, 1.0);
+            let s = g.scale;
+            // A glass plate like the cards in the sidebar. With the keys in it, its edge is warm.
+            let radius = 12.0 * s;
+            g.shadow(b.rect, radius, 3.0 * s, 12.0 * s, 0.28);
+            g.round(b.rect, radius, BG, 1.0);
+            g.blend(b.rect, radius, (WHITE, 0.085), (WHITE, 0.05), 1.0);
+            if active {
+                g.blend_edge(b.rect, radius, (ACCENT, 0.62), (ACCENT, 0.30), 1.0, 1.0);
+            } else {
+                g.lit_edge(b.rect, radius, 0.17, 0.07, 1.0, 1.0);
+            }
 
             g.clip(Rect::new(b.text.x - 2.0, b.text.y, b.text.w + 4.0, b.text.h));
             let (ox, oy) = (b.text.x, b.text.y - scroll);
@@ -595,10 +620,18 @@ impl App {
                     "Typing goes straight to Claude for this / command. Enter or Esc ends it."
                 } else if asking {
                     "Claude is asking you something above. Your keys go to Claude."
+                } else if claude {
+                    "Message Claude"
                 } else {
-                    "Type here. Enter sends, Shift+Enter adds a line. Mic or Ctrl+Shift+M to talk."
+                    "Type a command"
                 };
-                g.text(hint, &g.ui, Rect::new(ox + self.s(2.0), oy, b.text.w, ch), TEXT_DIM);
+                g.text(hint, &g.ui, Rect::new(ox + 2.0 * s, oy, b.text.w, ch), QUIET);
+                let keys = "Enter sends  ·  Shift+Enter new line";
+                let kw = g.measure(keys, &g.ui_small);
+                let kx = b.text.right() - kw - 8.0 * s;
+                if !passthrough && !asking && kx > ox + g.measure(hint, &g.ui) + 24.0 * s {
+                    g.text(keys, &g.ui_small, Rect::new(kx, oy, kw + 2.0, ch), TEXT_DIM.mix(TEXT, 0.25));
+                }
             } else {
                 g.draw_layout(&l, ox, oy, if asking || passthrough { TEXT_DIM } else { FG });
             }
@@ -613,13 +646,23 @@ impl App {
             g.unclip();
 
             // Mic button: red while it listens.
-            let hot = b.mic.contains(mx, my);
-            let (fill, icon) = self.mic_colors(b.id, hot);
-            if let Some(f) = fill {
-                g.round(b.mic, b.mic.h / 2.0, f, 1.0);
+            let (on_mic, on_send) = (self.hover_fade.amount(Self::tool_key(b.id, MIC_SLOT)), self.hover_fade.amount(Self::tool_key(b.id, SEND_SLOT)));
+            let (fill, icon) = self.mic_colors(b.id, on_mic > 0.5);
+            match fill {
+                Some(f) => g.round(b.mic, b.mic.h / 2.0, f, 1.0),
+                None => g.round(b.mic, b.mic.h / 2.0, WHITE, 0.08 * on_mic),
             }
-            g.mic(b.mic.cx(), b.mic.cy(), b.mic.h * 0.52, icon);
-            let _ = focus;
+            g.icon(crate::toolbar::I_MIC, b.mic, icon);
+
+            // Send: lights up when there is something to send.
+            let round = b.send.h / 2.0;
+            if empty || asking || passthrough {
+                g.round(b.send, round, WHITE, 0.07);
+                g.icon(I_SEND, b.send, TEXT_DIM);
+            } else {
+                g.blend(b.send, round, (ACCENT.mix(WHITE, 0.12 + 0.10 * on_send), 1.0), (ACCENT.mix(BG, 0.12 - 0.12 * on_send), 1.0), 1.0);
+                g.icon(I_SEND, b.send, WHITE);
+            }
         }
     }
 
@@ -650,6 +693,7 @@ impl App {
             "guess_cursor": p.predict.cursor,
             "box": self.box_hit(id).map(|b| [b.rect.x, b.rect.y, b.rect.w, b.rect.h]),
             "mic": self.box_hit(id).map(|b| [b.mic.x, b.mic.y, b.mic.w, b.mic.h]),
+            "send": self.box_hit(id).map(|b| [b.send.x, b.send.y, b.send.w, b.send.h]),
         })
     }
 }

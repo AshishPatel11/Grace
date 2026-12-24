@@ -12,6 +12,10 @@
 //!   server). Click to open it in the browser. Found by the process watcher (procmon.rs).
 //!   Its right end shares the site with a link, and says how it is shared (share.rs).
 //!
+//! - First, at the left end: the chat's model, its effort and how full its context is.
+//! - Last, at the right end, quiet: the pace of the 5-hour limit, the network speed and the last
+//!   commit (all in limits.rs).
+//!
 //! On a sleeping tab, the mic and Rich input buttons wake the chat first.
 
 use windows::Win32::UI::Input::KeyboardAndMouse::SetCapture;
@@ -43,11 +47,35 @@ pub struct ToolHit {
     /// No room for "localhost:3000": a shared port shows as ":3000" and its icon.
     pub small: bool,
     pub n_ports: usize,
+    /// The chat's status (width 0 = none, or no room), and how much of it (`status_width`).
+    pub status: Rect,
+    pub form: u8,
+    /// Pace, network and last commit, and how much of them (`info_width`).
+    pub info: Rect,
+    pub more: u8,
 }
+
+/// Windows' own icons, the same set as in the menus and the sidebar.
+pub const I_MIC: &str = "\u{E720}";
+const I_PEN: &str = "\u{E70F}";
+const I_FOLDER: &str = "\u{E8B7}";
 
 const RICH_LABEL: &str = "Rich input";
 const RICH_KEYS: &str = "Ctrl+Shift+I";
 const CHANGES_LABEL: &str = "Changes";
+
+/// The hover key of the status (see `tool_key`): after the ports and their share ends.
+const STATUS_SLOT: u64 = 5 + 2 * MAX_PORTS as u64;
+const INFO_SLOT: u64 = STATUS_SLOT + 1;
+/// The two buttons in the typing box above the bar (composebox.rs).
+pub const MIC_SLOT: u64 = STATUS_SLOT + 2;
+pub const SEND_SLOT: u64 = STATUS_SLOT + 3;
+
+/// Between the status and the buttons, with a thin line in the middle.
+const STATUS_GAP: f32 = 13.0;
+/// With less and less room: how much of the status, how much of pace, network and commit, and
+/// whether "Rich input" still says its keys. The buttons themselves stay whole.
+const LEVELS: [(u8, u8, bool); 8] = [(1, 4, true), (1, 4, false), (2, 4, false), (2, 3, false), (2, 2, false), (2, 1, false), (2, 0, false), (3, 0, false)];
 
 fn port_label(p: u16) -> String {
     format!("localhost:{p}")
@@ -79,19 +107,51 @@ impl App {
         let ch = self.s(CHIP_H).round();
         let y = (rect.y + (h - ch) / 2.0).round();
         let x0 = (r.x + self.s(10.0)).round();
-        let mic = Rect::new(x0, y, ch, ch);
         let pad = self.s(8.0);
         let w = pad + self.s(14.0) + self.s(6.0) + g.measure(RICH_LABEL, &g.ui_small) + self.s(8.0) + g.measure(RICH_KEYS, &g.ui_small) + pad;
-        let mut rich = Rect::new(mic.right() + self.s(6.0), y, w.round(), ch);
         let name = self.folder_label(id);
         let fw = pad + self.s(14.0) + self.s(6.0) + g.measure(&name, &g.ui_small) + pad;
         // A shared port must be seen: it gets its room before the folder and "Changes" do.
         let shared: Vec<u16> = self.shares.iter().filter(|s| s.pane == id).map(|s| s.port).collect();
         let need = |small: bool| shared.iter().map(|p| self.port_widths(*p, small).0 + self.s(6.0)).sum::<f32>();
-        let mut free = r.right() - rich.right() - self.s(16.0);
-        if !shared.is_empty() && need(true) > free {
+        let keys = (g.measure(RICH_KEYS, &g.ui_small) + self.s(8.0)).round();
+        let list = self.panes.get(&id).filter(|p| p.live.is_some()).map(|p| p.stats.ports.clone()).unwrap_or_default();
+        let repo = self.pane_repo(id).is_some();
+        let changes_w = (pad + self.s(12.0) + self.s(6.0) + g.measure(CHANGES_LABEL, &g.ui_small) + pad).round();
+        let mut buttons = ch + self.s(6.0) + w.round() + self.s(6.0) + fw.round() + self.s(6.0);
+        if repo {
+            buttons += changes_w + self.s(6.0);
+        }
+        buttons += port_list(&list, &shared, true).iter().take(MAX_PORTS).map(|p| self.port_widths(*p, false).0 + self.s(6.0)).sum::<f32>();
+        let right = r.right() - self.s(10.0);
+        // Its text starts where the text of the chat above it starts.
+        let left = x0 - self.s(4.0).round();
+        let has_status = self.chat_status(id).is_some();
+        let status_w = |form: u8| if has_status && form > 0 { self.status_width(id, form) + self.s(STATUS_GAP) - (x0 - left) } else { 0.0 };
+        let info_w: [f32; 5] = std::array::from_fn(|m| self.info_width(m as u8));
+        // The most that leaves all buttons whole. In a very narrow pane the context still goes
+        // before the folder and "Changes".
+        let (form, more, with_keys) = if !has_status && info_w[1] <= 0.0 {
+            (0, 0, true)
+        } else {
+            let fits = |l: &&(u8, u8, bool)| {
+                let info = info_w[l.1 as usize];
+                x0 + status_w(l.0) + buttons - if l.2 { 0.0 } else { keys } + if info > 0.0 { info + self.s(8.0) } else { 0.0 } <= right
+            };
+            let least = x0 + status_w(3) + ch + self.s(12.0) + w.round() - keys + need(true) <= right;
+            LEVELS.iter().find(fits).copied().unwrap_or(if has_status && least { (3, 0, false) } else { (0, 0, true) })
+        };
+        let form = if has_status { form } else { 0 };
+        let status = if form > 0 { Rect::new(left, y, self.status_width(id, form), ch) } else { Rect::new(left, y, 0.0, ch) };
+        let info = Rect::new(right - info_w[more as usize], y, info_w[more as usize], ch);
+        let mic = Rect::new((x0 + status_w(form)).round(), y, ch, ch);
+        let mut rich = Rect::new(mic.right() + self.s(6.0), y, w.round() - if with_keys { 0.0 } else { keys }, ch);
+        // The buttons end here.
+        let edge = if info.w > 0.0 { info.x - self.s(8.0) } else { right };
+        let no_keys = rich.w < w.round();
+        let mut free = edge - rich.right() - self.s(6.0);
+        if !shared.is_empty() && need(true) > free && !no_keys {
             // Then "Rich input" goes without its keys.
-            let keys = (g.measure(RICH_KEYS, &g.ui_small) + self.s(8.0)).round();
             rich.w -= keys;
             free += keys;
         }
@@ -105,10 +165,10 @@ impl App {
         }
         // The next chips only when they fit whole.
         let mut x = if folder.w > 0.0 { folder.right() + self.s(6.0) } else { folder.x };
-        let room = |x: f32, w: f32| x + w <= r.right() - self.s(10.0);
+        let room = |x: f32, w: f32| x + w <= edge;
         let mut changes = Rect::new(x, y, 0.0, ch);
-        if self.pane_repo(id).is_some() {
-            let w = (pad + self.s(12.0) + self.s(6.0) + g.measure(CHANGES_LABEL, &g.ui_small) + pad).round();
+        if repo {
+            let w = changes_w;
             if room(x, w + kept) {
                 changes.w = w;
                 x += w + self.s(6.0);
@@ -116,7 +176,6 @@ impl App {
         }
         let mut ports = [(Rect::default(), 0u16); MAX_PORTS];
         let mut n_ports = 0;
-        let list = self.panes.get(&id).filter(|p| p.live.is_some()).map(|p| p.stats.ports.clone()).unwrap_or_default();
         let mut share = [Rect::default(); MAX_PORTS];
         let wide = |l: &[u16]| l.iter().map(|p| self.port_widths(*p, small).0 + self.s(6.0)).sum::<f32>() - self.s(6.0);
         let in_order = port_list(&list, &shared, true);
@@ -132,7 +191,7 @@ impl App {
             n_ports += 1;
             x += w + self.s(6.0);
         }
-        ToolHit { id, rect, mic, rich, folder, changes, ports, share, small, n_ports }
+        ToolHit { id, rect, mic, rich, folder, changes, ports, share, small, n_ports, status, form, info, more }
     }
 
     /// How wide the button of a port is, and how wide its share end is.
@@ -266,6 +325,15 @@ impl App {
 
     /// Which toolbar button is at (x, y), as a hover key (0 = none).
     pub fn tool_hover_key(&self, x: f32, y: f32) -> u64 {
+        if let Some(b) = self.box_at(x, y) {
+            return if b.mic.contains(x, y) {
+                Self::tool_key(b.id, MIC_SLOT)
+            } else if b.send.contains(x, y) {
+                Self::tool_key(b.id, SEND_SLOT)
+            } else {
+                0
+            };
+        }
         let Some(t) = self.toolbar_at(x, y) else { return 0 };
         let slot = if t.mic.contains(x, y) {
             1
@@ -279,6 +347,10 @@ impl App {
             (5 + MAX_PORTS + i) as u64
         } else if let Some(i) = t.ports[..t.n_ports].iter().position(|(r, _)| r.contains(x, y)) {
             5 + i as u64
+        } else if t.status.contains(x, y) {
+            STATUS_SLOT
+        } else if t.info.contains(x, y) {
+            INFO_SLOT
         } else {
             return 0;
         };
@@ -297,20 +369,24 @@ impl App {
             let hot = lit(t.id, 1) > 0.5;
             let (fill, icon) = self.mic_colors(t.id, hot);
             g.round(t.mic, r, fill.unwrap_or(chip_fill(lit(t.id, 1))), 1.0);
-            g.mic(t.mic.cx(), t.mic.cy(), t.mic.h * 0.56, icon);
+            g.icon(I_MIC, t.mic, icon);
             self.paint_voice_status(t);
+            if t.status.w > 0.0 {
+                self.paint_status(t.id, t.status, t.form, lit(t.id, STATUS_SLOT));
+                g.fill_a(Rect::new((t.status.right() + self.s(STATUS_GAP / 2.0)).round(), t.rect.cy() - self.s(7.0), 1.0, self.s(14.0)), Rgb::hex(0xFFFFFF), 0.12);
+            }
+            if self.voice_on(t.id).is_none() {
+                // While you talk, the words you say have this place.
+                self.paint_info(t.info, t.more);
+            }
 
-            // Rich input: a small text-box icon, the label, and its keys (dimmer).
+            // Rich input: a pen, the label, and its keys (dimmer).
             let f = lit(t.id, 2);
             g.round(t.rich, r, if open { TAB_ON } else { chip_fill(f) }, 1.0);
             let fg = if open { TEXT } else { TEXT_DIM.mix(TEXT, f) };
             let pad = self.s(8.0);
-            let iw = self.s(14.0);
-            let ih = self.s(10.0);
-            let icon = Rect::new((t.rich.x + pad).round(), (t.rich.cy() - ih / 2.0).round(), iw.round(), ih.round());
-            g.outline(icon, self.s(2.0), fg, 1.0);
-            let th = (1.0 * g.scale).round().max(1.0);
-            g.fill(Rect::new(icon.x + self.s(3.0), (icon.cy() - th / 2.0).round(), (iw * 0.45).round(), th), fg);
+            let icon = Rect::new((t.rich.x + pad).round(), t.rich.y, self.s(14.0).round(), t.rich.h);
+            g.icon(I_PEN, icon, fg);
             let tx = icon.right() + self.s(6.0);
             let lw = g.measure(RICH_LABEL, &g.ui_small);
             g.text(RICH_LABEL, &g.ui_small, Rect::new(tx, t.rich.y, lw + 2.0, t.rich.h), fg);
@@ -324,31 +400,21 @@ impl App {
                 let f = lit(t.id, 3);
                 g.round(t.folder, r, chip_fill(f), 1.0);
                 let fg = TEXT_DIM.mix(TEXT, f);
-                let (iw, ih) = (self.s(14.0).round(), self.s(10.0).round());
-                let ix = (t.folder.x + pad).round();
-                let iy = (t.folder.cy() - ih / 2.0 + self.s(1.0)).round();
-                // The tab on top of the folder, then the body.
-                g.fill(Rect::new(ix, iy - self.s(2.0).round(), (iw * 0.45).round(), self.s(2.0).round()), fg);
-                g.outline(Rect::new(ix, iy, iw, ih), self.s(1.5), fg, 1.0);
-                let tx = ix + iw + self.s(6.0);
+                let icon = Rect::new((t.folder.x + pad).round(), t.folder.y, self.s(14.0).round(), t.folder.h);
+                g.icon(I_FOLDER, icon, fg);
+                let tx = icon.right() + self.s(6.0);
                 g.text(&self.folder_label(t.id), &g.ui_small, Rect::new(tx, t.folder.y, t.folder.right() - tx - pad / 2.0, t.folder.h), fg);
             }
 
-            // Changes: a small "+" over a "−", like a diff, and the label.
+            // Changes: a box with "+" and "−", like a diff, and the label.
             if t.changes.w > 0.0 {
                 let c = t.changes;
                 let f = lit(t.id, 4);
                 g.round(c, r, chip_fill(f), 1.0);
                 let fg = TEXT_DIM.mix(TEXT, f);
-                let th = (1.2 * g.scale).round().max(1.0);
-                let ix = (c.x + pad).round();
-                let cy = c.cy().round();
-                let arm = self.s(3.0).round();
-                let plus_y = cy - self.s(3.0).round();
-                g.fill(Rect::new(ix, plus_y - th / 2.0, arm * 2.0 + th, th), GREEN);
-                g.fill(Rect::new(ix + arm, plus_y - arm - th / 2.0, th, arm * 2.0 + th), GREEN);
-                g.fill(Rect::new(ix + arm + th, cy + self.s(3.5).round(), arm * 2.0 + th, th), RED);
-                let tx = ix + self.s(12.0) + self.s(6.0);
+                let icon = Rect::new((c.x + pad).round(), c.y, self.s(12.0).round(), c.h);
+                g.icon_diff(icon, fg, GREEN, RED);
+                let tx = icon.right() + self.s(6.0);
                 g.text(CHANGES_LABEL, &g.ui_small, Rect::new(tx, c.y, c.right() - tx, c.h), fg);
             }
 

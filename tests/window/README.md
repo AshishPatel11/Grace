@@ -24,10 +24,13 @@ Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`
 | t10 | Sharing a dev server with a link, with a stand-in for Microsoft's tool: the card, every state, no program stays behind. Reads the QR code when OpenCV for Python is there |
 | t12 | Saved tabs: closed while a chat works, ended by force, Windows shutting down, `/clear`, a damaged file, started again at once |
 | t11 | Menus: mouse, keys, submenus, narrow windows, 150% scaling |
+| t13 | Claude's status in Grace: the limits of five accounts, the bar under a tab with more and less room, a restart, switched off |
+| t14 | The Rich input box: Send by click and Enter, many lines, narrow, 150%, in a shell |
 | idle | Frames at rest and time per frame (only numbers) |
 
 - **Keep the mouse off the test windows.** They open behind the others, but the real mouse still
   counts when it is over one. A check that fails once and then passes is usually that.
+- They count in pixels at 100%. `gt.start()` sets that, also on a screen that is set to 125%.
 - Run them when the PC is not busy. A build at the same time makes the timing checks fail.
 - Two runs at the same time (two copies of the repo): give one of them another name, `GT_RUN=-b`.
   Without it they close each other's windows.

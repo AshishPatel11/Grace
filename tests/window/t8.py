@@ -47,7 +47,7 @@ for d in (-120,-120,120,-240):
 sc=side()["scroll"]; check("list is scrolled",sc>0,sc); act=next(t["title"] for t in s(cmd="list")["tabs"] if t["active"]); v=[r for r in rows() if "tab" in r and r["title"]!=act and 100<r["rect"][1]<330][0]
 n=len(s(cmd="list")["tabs"]); click(*mid(v),b=1); time.sleep(.35); check("another tab closed",len(s(cmd="list")["tabs"])==n-1); check("the list did not jump",sc-31<=side()["scroll"]<=sc,(sc,side()["scroll"])); check("same tab open",act==next(t["title"] for t in s(cmd="list")["tabs"] if t["active"]))
 # double click on a row under the bottom fade renames that row
-s(cmd="mouse",do="wheel",x=x,y=y,delta=2400); time.sleep(.1); foot=side()["foot"][1]; v=[r for r in rows() if "tab" in r and r["rect"][1]+10<foot-6 and not r["title"]=="PowerShell"][-1]; X,Y=60,v["rect"][1]+5
+s(cmd="mouse",do="wheel",x=x,y=y,delta=2400); time.sleep(.1); foot=s(cmd="limits")["rect"][1]+5; v=[r for r in rows() if "tab" in r and r["rect"][1]+10<foot-6 and not r["title"]=="PowerShell"][-1]; X,Y=60,v["rect"][1]+5
 click(X,Y); click(X,Y); s(cmd="type",text="!"); gt.shot("b1_rename"); s(cmd="key",vk=13); check("double click at the edge renames that row",any(r.get("title")==v["title"]+"!" for r in rows()),(v["title"],[r.get("title") for r in rows()]))
 # folding at the bottom: rows fade out, nothing jumps
 s(cmd="mouse",do="wheel",x=x,y=y,delta=-4800); time.sleep(.1); p=proj("eps"); click(*mid(p)); check("folding glides",side()["moving"]); time.sleep(.04); gt.shot("b2_folding"); time.sleep(.3); check("then rests",not side()["moving"]); check("folded and open: says which tab","eps" not in (proj("eps")["line"],) ,proj("eps")["line"]); gt.shot("b3_folded")

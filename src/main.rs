@@ -30,6 +30,7 @@ mod images;
 mod input;
 mod ipc;
 mod layout;
+mod limits;
 mod links;
 mod pane;
 mod predict;
@@ -623,6 +624,11 @@ fn main() {
     // GRACE_DEV (or the old PULSETERM_DEV) also picks the test copy.
     if args.iter().any(|a| a == "--dev") || std::env::var_os("GRACE_DEV").is_some() || std::env::var_os("PULSETERM_DEV").is_some() {
         DEV.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    // `grace --status`: Claude's status line command (limits.rs). Before the variables of the
+    // chat that started it are taken away: they say which chat it is.
+    if args.iter().any(|a| a == "--status") {
+        return limits::run_status();
     }
     strip_parent_session_env();
 

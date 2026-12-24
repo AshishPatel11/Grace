@@ -141,18 +141,22 @@ pub struct ProjectNews {
     branches: Vec<(String, String)>,
     /// Folder -> project, for the folders asked about.
     roots: Vec<(String, String)>,
+    /// The last commit of the project asked about: its folder, short id and time.
+    commit: Option<(String, String, i64)>,
 }
-/// The question: the open projects, and folders to look up again.
-type Ask = (Vec<String>, Vec<String>);
+/// The question: the open projects, folders to look up again, and the project whose last
+/// commit is on screen (limits.rs).
+type Ask = (Vec<String>, Vec<String>, Option<String>);
 
 /// Reads tiny files of git's, away from the window: a folder on a network drive that went
 /// away can take many seconds to say so.
 fn look(rx: std::sync::mpsc::Receiver<Ask>, tx: std::sync::mpsc::Sender<crate::pane::AppEvent>) {
     let home = std::env::var("USERPROFILE").unwrap_or_default();
-    for (projects, dirs) in rx {
+    let mut commit = Commit::default();
+    for (projects, dirs, wanted) in rx {
         let branches = projects.into_iter().filter_map(|p| branch_of(&p).map(|b| (p, b))).collect();
         let roots = dirs.into_iter().map(|d| (d.clone(), crate::projects::find_root(&d, &home))).collect();
-        if tx.send(crate::pane::AppEvent::Projects(ProjectNews { branches, roots })).is_err() {
+        if tx.send(crate::pane::AppEvent::Projects(ProjectNews { branches, roots, commit: wanted.and_then(|p| commit.of(p)) })).is_err() {
             return;
         }
         crate::pane::wake();
@@ -332,6 +336,7 @@ impl App {
             self.side.pill = Rect::default();
             self.side.foot = Rect::default();
             self.side.list = Rect::default();
+            self.limits.rect = Rect::default();
             self.side.big = here;
             self.side.grow = None;
             return;
@@ -347,7 +352,9 @@ impl App {
         };
         let top = self.side_top();
         let end = (ch - self.s(AIR + PANEL_FOOT)).round();
-        self.side.foot = Rect::new(self.s(AIR + INSET), end + self.s(5.0), w - 2.0 * self.s(AIR + INSET), self.s(PANEL_FOOT - 10.0));
+        let foot = end;
+        let end = self.layout_limits(end, top, self.s(AIR), w - 2.0 * self.s(AIR));
+        self.side.foot = Rect::new(self.s(AIR + INSET), foot + self.s(5.0), w - 2.0 * self.s(AIR + INSET), self.s(PANEL_FOOT - 10.0));
         self.side.list = Rect::new(0.0, top, w, (end - top).max(0.0));
 
         // Another project is open now: its card grows, the one before gets calm again.
@@ -458,15 +465,17 @@ impl App {
     }
 
     /// Ask the background thread for the git branch of every open project (from its
-    /// `.git/HEAD`, a tiny file; git itself is not started). `folders`: also look up again
-    /// which project each folder belongs to, as one may have become a repo.
+    /// `.git/HEAD`, a tiny file; git itself is started only for a new last commit, while that
+    /// is on screen). `folders`: also look up again which project each folder belongs to, as
+    /// one may have become a repo.
     pub fn look_at_projects(&mut self, folders: bool) {
-        let hidden = self.side_w() <= 0.0 || self.client().0 < 50.0;
+        // The last commit is in the bar under a tab, also without the sidebar.
+        let hidden = self.side_w() <= 0.0 && self.commit_wanted().is_none() || self.client().0 < 50.0;
         // One question at a time, so a slow drive never piles them up.
         if self.side.looking || hidden && !folders {
             return;
         }
-        let q: Ask = (self.open_projects(), if folders { self.roots.keys().cloned().collect() } else { Vec::new() });
+        let q: Ask = (self.open_projects(), if folders { self.roots.keys().cloned().collect() } else { Vec::new() }, self.commit_wanted());
         let tx = self.tx.clone();
         let to = self.side.looker.get_or_insert_with(|| {
             let (ask, rx) = std::sync::mpsc::channel();
@@ -491,6 +500,9 @@ impl App {
         }
         let new = news.branches != self.side.branches;
         self.side.branches = news.branches;
+        if let Some(c) = news.commit {
+            self.on_commit(c);
+        }
         moved || new
     }
 
@@ -577,6 +589,8 @@ impl App {
             KEY_PILL
         } else if self.side.foot.contains(x, y) {
             KEY_FOOT
+        } else if self.limits.rect.contains(x, y) {
+            self.limits_hover_key(x, y)
         } else {
             self.side_row(x, y).map_or(0, |r| r.id)
         }
@@ -605,6 +619,9 @@ impl App {
         }
         if button == 0 && self.side.foot.contains(x, y) {
             self.pick_folder_for_claude();
+            return true;
+        }
+        if self.limits_mouse_down(x, y, button) {
             return true;
         }
         let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
@@ -717,6 +734,9 @@ impl App {
     pub fn side_wheel(&mut self, x: f32, delta: i16) -> bool {
         if x >= self.side_w() {
             return false;
+        }
+        if self.limits_wheel(delta) {
+            return true;
         }
         self.side.scroll = (self.side.scroll - delta as f32 / 120.0 * self.s(30.0) * 2.0).clamp(0.0, self.side.max_scroll).round();
         // Scrolling follows the wheel at once; only rows that change place glide.
@@ -951,7 +971,11 @@ impl App {
             g.text(&label, &g.ui_sub_bold, Rect::new(pill.cx() - lw / 2.0, pill.y - 0.5 * s, lw + 2.0, pill.h), ASK_TEXT);
         }
 
-        let list = self.side.list;
+        // While the limits open or close, the list ends where they are drawn now.
+        let mut list = self.side.list;
+        if self.limits.moving() {
+            list.h = (self.limits.top() - list.y).max(0.0);
+        }
         let top = list.y;
         // More above or below: the list fades out there instead of being cut.
         let more = |yes: bool| if yes { FADE_H * s } else { 0.0 };
@@ -1020,9 +1044,10 @@ impl App {
             g.unclip();
         }
 
+        self.paint_limits();
         // The panel's last line: open another folder.
         let foot = self.side.foot;
-        g.fill_a(Rect::new(panel.x + 1.0, list.bottom(), panel.w - 2.0, 1.0), WHITE, 0.07);
+        g.fill_a(Rect::new(panel.x + 1.0, foot.y - 5.0 * s, panel.w - 2.0, 1.0), WHITE, 0.07);
         let f = self.hover_fade.amount(KEY_FOOT);
         if f > 0.0 {
             g.round(foot, 10.0 * s, WHITE, 0.08 * f);
@@ -1033,7 +1058,7 @@ impl App {
         g.grain(panel, rad);
         g.shift(0.0);
         self.paint_side_toggle();
-        if self.side.moving() {
+        if self.side.moving() || self.limits.moving() {
             unsafe {
                 windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(self.hwnd), crate::app::TIMER_ANIM, 15, None);
             }
@@ -1259,18 +1284,51 @@ fn branch_in(head: &str) -> Option<String> {
     }
 }
 
-fn branch_of(root: &str) -> Option<String> {
+/// The folder where git keeps this checkout's state, and what its `HEAD` says.
+fn head_of(root: &str) -> Option<(std::path::PathBuf, String)> {
     let git = std::path::Path::new(root).join(".git");
-    let head = match std::fs::read_to_string(git.join("HEAD")) {
-        Ok(h) => h,
-        // A submodule or worktree: `.git` is a small file that says where the real one is.
-        Err(_) => {
-            let at = std::fs::read_to_string(&git).ok()?;
-            let dir = at.trim().strip_prefix("gitdir:")?.trim().to_string();
-            std::fs::read_to_string(std::path::Path::new(root).join(dir).join("HEAD")).ok()?
+    if let Ok(head) = std::fs::read_to_string(git.join("HEAD")) {
+        return Some((git, head));
+    }
+    // A submodule or worktree: `.git` is a small file that says where the real one is.
+    let at = std::fs::read_to_string(&git).ok()?;
+    let dir = std::path::Path::new(root).join(at.trim().strip_prefix("gitdir:")?.trim());
+    let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
+    Some((dir, head))
+}
+
+fn branch_of(root: &str) -> Option<String> {
+    branch_in(&head_of(root)?.1)
+}
+
+/// The last commit of the project on screen. git is asked once for each new commit: its own
+/// log of moves (`logs/HEAD`) grows with every commit, checkout and pull.
+#[derive(Default)]
+struct Commit {
+    /// For each project: its HEAD, how long that log was, and the answer.
+    seen: std::collections::HashMap<String, ((String, u64), Option<(String, i64)>)>,
+}
+
+impl Commit {
+    fn of(&mut self, root: String) -> Option<(String, String, i64)> {
+        let (dir, head) = head_of(&root)?;
+        let log = std::fs::metadata(dir.join("logs").join("HEAD")).map_or(0, |m| m.len());
+        let key = (head, log);
+        if self.seen.get(&root).is_none_or(|s| s.0 != key) {
+            self.seen.insert(root.clone(), (key, ask_git(&root)));
         }
-    };
-    branch_in(&head)
+        let (id, at) = self.seen[&root].1.clone()?;
+        Some((root, id, at))
+    }
+}
+
+/// The short id and the time of the last commit.
+fn ask_git(root: &str) -> Option<(String, i64)> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("git").args(["-C", root, "log", "-1", "--format=%h %ct"]).creation_flags(0x0800_0000).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (id, at) = text.trim().split_once(' ')?;
+    Some((id.to_string(), at.parse().ok()?))
 }
 
 const I_FOLDER: &str = "\u{E8B7}";

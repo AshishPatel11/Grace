@@ -405,7 +405,7 @@ fn remember_dirs(list: &[Account]) {
     *OTHERS.write().unwrap() = list.iter().filter(|a| !a.dir.is_empty()).map(|a| a.dir.clone().into()).collect();
 }
 
-fn write_json(name: &str, v: &impl Serialize) {
+pub fn write_json(name: &str, v: &impl Serialize) {
     if let Ok(text) = serde_json::to_string_pretty(v) {
         // A temp file first, so a crash mid-write never leaves a broken file.
         let tmp = file(name).with_extension("json.tmp");
@@ -520,6 +520,11 @@ impl App {
     /// Tab `i`'s account name, when it is worth saying (you have several accounts).
     pub fn tab_account(&self, i: usize) -> Option<String> {
         self.chat_pane(i).filter(|_| self.several()).map(|p| self.account_name(&p.account))
+    }
+
+    /// The account id of tab `i`'s chat.
+    pub fn tab_account_id(&self, i: usize) -> Option<String> {
+        self.chat_pane(i).map(|p| p.account.clone())
     }
 
     /// "  ·  Account: Work" for the card of a sleeping chat (None: one account, or the normal one).
