@@ -77,6 +77,11 @@ const STATUS_GAP: f32 = 13.0;
 /// whether "Rich input" still says its keys. The buttons themselves stay whole.
 const LEVELS: [(u8, u8, bool); 8] = [(1, 4, true), (1, 4, false), (2, 4, false), (2, 3, false), (2, 2, false), (2, 1, false), (2, 0, false), (3, 0, false)];
 
+/// The colour of its keys on the "Rich input" button: `f` = the mouse is on it.
+fn keys_ink(f: f32, open: bool) -> Rgb {
+    TEXT_DIM.mix(TEXT, if open { 0.25 } else { 0.15 * f })
+}
+
 fn port_label(p: u16) -> String {
     format!("localhost:{p}")
 }
@@ -108,13 +113,13 @@ impl App {
         let y = (rect.y + (h - ch) / 2.0).round();
         let x0 = (r.x + self.s(10.0)).round();
         let pad = self.s(8.0);
-        let w = pad + self.s(14.0) + self.s(6.0) + g.measure(RICH_LABEL, &g.ui_small) + self.s(8.0) + g.measure(RICH_KEYS, &g.ui_small) + pad;
+        let w = pad + self.s(14.0) + self.s(6.0) + g.measure(RICH_LABEL, &g.ui_small) + self.s(8.0) + g.measure(RICH_KEYS, &g.ui_sub) + pad;
         let name = self.folder_label(id);
         let fw = pad + self.s(14.0) + self.s(6.0) + g.measure(&name, &g.ui_small) + pad;
         // A shared port must be seen: it gets its room before the folder and "Changes" do.
         let shared: Vec<u16> = self.shares.iter().filter(|s| s.pane == id).map(|s| s.port).collect();
         let need = |small: bool| shared.iter().map(|p| self.port_widths(*p, small).0 + self.s(6.0)).sum::<f32>();
-        let keys = (g.measure(RICH_KEYS, &g.ui_small) + self.s(8.0)).round();
+        let keys = (g.measure(RICH_KEYS, &g.ui_sub) + self.s(8.0)).round();
         let list = self.panes.get(&id).filter(|p| p.live.is_some()).map(|p| p.stats.ports.clone()).unwrap_or_default();
         let repo = self.pane_repo(id).is_some();
         let changes_w = (pad + self.s(12.0) + self.s(6.0) + g.measure(CHANGES_LABEL, &g.ui_small) + pad).round();
@@ -380,7 +385,7 @@ impl App {
                 self.paint_info(t.info, t.more);
             }
 
-            // Rich input: a pen, the label, and its keys (dimmer).
+            // Rich input: a pen, the label, and its keys (thinner).
             let f = lit(t.id, 2);
             g.round(t.rich, r, if open { TAB_ON } else { chip_fill(f) }, 1.0);
             let fg = if open { TEXT } else { TEXT_DIM.mix(TEXT, f) };
@@ -392,7 +397,7 @@ impl App {
             g.text(RICH_LABEL, &g.ui_small, Rect::new(tx, t.rich.y, lw + 2.0, t.rich.h), fg);
             let kx = tx + lw + self.s(8.0);
             if t.rich.right() - kx > self.s(20.0) {
-                g.text(RICH_KEYS, &g.ui_small, Rect::new(kx, t.rich.y, t.rich.right() - kx, t.rich.h), TEXT_DIM.mix(BG, 0.25));
+                g.text(RICH_KEYS, &g.ui_sub, Rect::new(kx, t.rich.y, t.rich.right() - kx, t.rich.h), keys_ink(f, open));
             }
 
             // Folder: a folder icon and the folder's name.
@@ -460,6 +465,13 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_can_be_read() {
+        for (ink, on) in [(keys_ink(0.0, false), BG), (keys_ink(1.0, false), TAB_HOVER), (keys_ink(0.0, true), TAB_ON)] {
+            assert!(contrast(ink, on) >= 4.5, "{ink:?} on {on:?}: {}", contrast(ink, on));
+        }
+    }
 
     #[test]
     fn a_shared_port_always_has_its_button() {

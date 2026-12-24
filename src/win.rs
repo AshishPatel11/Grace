@@ -27,6 +27,17 @@ pub const CF_DIB: u32 = 8;
 pub const CF_DIBV5: u32 = 17;
 pub const WM_APP_TRAY: u32 = 0x8000 + 2;
 
+/// Windows' "animation effects" (Settings > Accessibility > Visual effects) are on.
+pub fn animations() -> bool {
+    if crate::dev() && std::env::var_os("GRACE_STILL").is_some() {
+        return false; // for the window tests
+    }
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let mut on = windows::core::BOOL(1);
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
+
 /// UTF-16 with a trailing NUL, for Win32 calls.
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -260,7 +271,7 @@ pub fn dark_menus() {
     }
 }
 
-/// The app icon at `size` pixels: the one inside the exe (assets/grace.ico, put there
+/// The app icon at `size` pixels: the one inside the exe (assets/logo/grace.ico, put there
 /// by build.rs), so it is sharp at every size. Falls back to drawing it in code.
 pub fn app_icon(size: i32) -> HICON {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -277,8 +288,8 @@ pub fn app_icon(size: i32) -> HICON {
     make_icon(size)
 }
 
-/// The app icon, drawn in code: an orange rounded square with a white ">_".
-/// (Same picture as assets/make_icon.py; used only if the exe has no icon inside.)
+/// The app icon, drawn in code: a graphite rounded square with a white ">" and a copper "_".
+/// (The prompt of the logo without its ring; used only if the exe has no icon inside.)
 pub fn make_icon(size: i32) -> HICON {
     let n = size as usize;
     let s = size as f32;
@@ -303,10 +314,10 @@ pub fn make_icon(size: i32) -> HICON {
             let d1 = seg(x, y, s * 0.27, s * 0.30, s * 0.47, s * 0.50).min(seg(x, y, s * 0.47, s * 0.50, s * 0.27, s * 0.70));
             let d2 = seg(x, y, s * 0.53, s * 0.70, s * 0.76, s * 0.70);
             let a_fg = (w - d1.min(d2) + 0.5).clamp(0.0, 1.0);
-            let (br, bg, bb) = (0xD9 as f32, 0x77 as f32, 0x57 as f32);
-            let r = br + (255.0 - br) * a_fg;
-            let g = bg + (255.0 - bg) * a_fg;
-            let b = bb + (255.0 - bb) * a_fg;
+            // Graphite, a white prompt, a copper cursor.
+            let fg = if d1 < d2 { (238.0, 241.0, 245.0) } else { (237.0, 187.0, 144.0) };
+            let on = |back: f32, front: f32| back + (front - back) * a_fg;
+            let (r, g, b) = (on(28.0, fg.0), on(33.0, fg.1), on(42.0, fg.2));
             let a = a_bg * 255.0;
             // Premultiplied BGRA.
             let pm = |c: f32| (c * a_bg) as u32;

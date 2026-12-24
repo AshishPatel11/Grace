@@ -3,7 +3,7 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/grace.rc");
-    println!("cargo:rerun-if-changed=assets/grace.ico");
+    println!("cargo:rerun-if-changed=assets/logo/grace.ico");
     println!("cargo:rerun-if-changed=assets/grace.manifest");
     // The version is only written in Cargo.toml. The installer reads it back from the file
     // (setup.rs), as four numbers.

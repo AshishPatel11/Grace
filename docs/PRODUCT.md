@@ -31,7 +31,7 @@ and Claude's answers are easy to read and to use.
 
 ## Name and look
 
-- The name is Grace. The icon is `assets/grace.ico`.
+- The name is Grace. The icon is `assets/logo/grace.ico`.
 - Grace is not made or endorsed by Anthropic. It may say, in plain text, that it runs Claude Code. It does
   not use Anthropic's or Claude's logos, and it does not look official.
 - Numbers in the documents are measured, and they say when and on what. No made-up users, quotes or

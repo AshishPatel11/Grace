@@ -1,6 +1,6 @@
 """Draws the Grace logo and makes every file that uses it.
 
-    assets/grace.ico               the icon inside grace.exe (see build.rs)
+    assets/logo/grace.ico          the icon inside grace.exe (see grace.rc)
     assets/logo/grace.svg          the logo, standing still
     assets/logo/grace-intro.svg    draws itself once, then only the cursor blinks
     assets/logo/grace-loop.svg     the ring turns without an end
@@ -284,12 +284,8 @@ def main():
     save_webp("grace-intro.webp", frames(growing, INTRO_CSS, INTRO, 25, 240), 25, 1)
     icon, ico = pics[:-1], io.BytesIO()
     icon[-1].save(ico, format="ICO", sizes=[(n, n) for n in SIZES], append_images=icon[:-1])
-    try:
-        (HERE / "grace.ico").write_bytes(ico.getvalue())
-    except PermissionError:
-        (OUT / "grace.ico").write_bytes(ico.getvalue())
-        print("assets/grace.ico is open in another program. The new icon is in assets/logo/grace.ico: move it when the file is free.")
-    for f in [HERE / "grace.ico", *sorted(OUT.iterdir())]:
+    (OUT / "grace.ico").write_bytes(ico.getvalue())
+    for f in sorted(p for p in OUT.iterdir() if p.is_file()):
         print(f"{f.stat().st_size:>8}  {f.relative_to(HERE)}")
 
 

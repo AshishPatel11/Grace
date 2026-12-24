@@ -42,6 +42,7 @@ mod projects;
 mod render;
 mod saver;
 mod sidebar;
+mod sleep;
 mod syntax;
 mod theme;
 mod thumbs;

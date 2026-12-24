@@ -99,7 +99,7 @@ fn short_age(secs: u64) -> String {
 }
 
 /// "2 min", "1 hour", "3 days"; nothing in the first minute.
-fn long_age(secs: u64) -> String {
+pub fn long_age(secs: u64) -> String {
     let many = |n: u64, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
     match secs / 60 {
         0 => String::new(),
@@ -243,7 +243,7 @@ impl Default for Side {
 }
 
 /// 0 at the start, 1 when done; fast first, then slow.
-fn progress(since: Instant, ms: f32) -> f32 {
+pub fn progress(since: Instant, ms: f32) -> f32 {
     1.0 - (1.0 - (since.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0)).powi(3)
 }
 
@@ -892,7 +892,7 @@ impl App {
         let g = &self.gfx;
         let s = g.scale;
         g.round(r, 6.0 * s, BAR, 1.0);
-        g.outline(r, 6.0 * s, ACCENT, 1.0);
+        g.outline(r, 6.0 * s, ACCENT.mix(BG, 0.35), 1.0);
         // Longer than the box: show its end, where you type.
         let line = format!("{text}▏");
         let (inner, w) = (Rect::new(r.x + 7.0 * s, r.y, r.w - 9.0 * s, r.h), g.measure(&line, &g.ui) + 2.0 * s);
@@ -1332,7 +1332,7 @@ fn ask_git(root: &str) -> Option<(String, i64)> {
 }
 
 const I_FOLDER: &str = "\u{E8B7}";
-const I_MOON: &str = "\u{E708}";
+pub const I_MOON: &str = "\u{E708}";
 
 fn pill_label(n: usize) -> String {
     if n == 1 { "1 needs you".into() } else { format!("{n} need you") }

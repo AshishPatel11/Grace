@@ -20,7 +20,7 @@ Grace is being made ready for everybody: free, open source, MIT.
 | MIT licence, licences of others, privacy, security, contributing | Done |
 | New logo: the ring (`assets/logo/`) | Done |
 | Test and release builds on GitHub (`.github/workflows`) | Written, not tried yet |
-| Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` | Being built, see below |
+| Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` (`src/sleep.rs`) | Done, window tests. How it came out: `docs/sleep-options/built/` |
 | Website | Done apart from its open points, not online |
 
 ## Start on the other PC
@@ -34,7 +34,7 @@ Grace is being made ready for everybody: free, open source, MIT.
    cargo test -j 4
    ```
 
-   All 182 unit tests must pass.
+   All 190 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.
@@ -43,11 +43,11 @@ Accounts and chats do not come along. The user adds the accounts there and signs
 
 ## Open, in this order
 
-1. **Sleeping chat, option B.** The moon in the ring, light in the colour of the project, "Press Enter or click
-   to wake it". The same work changes `ACCENT` in `theme.rs` from Claude's orange to copper (`#EDBB90`) and
-   makes the shortcut in the bar under a tab easier to read.
-2. **The last old picture.** `make_icon()` in `src/win.rs` still draws the orange logo when the icon in the
-   file cannot be loaded.
+1. **Memory of the sleeping page.** With it, Grace uses about 2.5 MB more at rest (46.6 against 44.2 MB) and
+   about 4 MB more after some use. The cause is not found yet. Look at the pictures that `src/sleep.rs` and
+   `src/gfx.rs` keep.
+2. **Look at two moments by eye:** the last question of a sleeping chat that arrives a little late (it glides
+   in), and the fade when a chat wakes.
 3. **A picture for the README:** `docs/images/grace.png`, with example names only.
 4. **Try it on a clean PC:** Windows 10, a Windows user without Claude Code, a real download of the speech model.
 5. **First release** ([how](DEVELOPING.md#a-release)). Only when the user says so. Before it: merge into `main`,

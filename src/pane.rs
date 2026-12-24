@@ -95,6 +95,8 @@ pub enum AppEvent {
     Projects(crate::sidebar::ProjectNews),
     /// News from the tool that shares a port (see share.rs).
     Share(crate::share::ShareEvent),
+    /// What you asked last in the chat of a sleeping pane, and when it was used (sleep.rs).
+    Asleep(u64, String, Option<String>, Option<std::time::SystemTime>),
 }
 
 #[derive(Clone, Copy)]
@@ -343,6 +345,8 @@ pub struct Dormant {
     pub elsewhere: Option<u32>,
     /// Claude Code is not on this PC (missing.rs).
     pub no_claude: bool,
+    /// What its log says, for the page of the sleeping tab (sleep.rs).
+    pub last: crate::sleep::Last,
 }
 
 pub struct Pane {

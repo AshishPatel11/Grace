@@ -68,6 +68,7 @@ cargo test
 | `accounts.rs`, `chrome.rs`, `limits.rs` | Accounts and moving a chat, Chrome profiles, limits and model |
 | `share.rs`, `sharecard.rs` | Sharing a dev server, and its card |
 | `setup.rs`, `missing.rs` | The installer inside `grace.exe`. What a tab shows when Claude Code or git is not there |
+| `sleep.rs` | The page of a sleeping tab, and what you asked last in its chat |
 | `config.rs`, `saver.rs` | Settings. The open tabs on disk |
 | `ipc.rs`, `procmon.rs`, `win.rs` | The local pipe. The watching thread. Small Windows helpers |
 

@@ -527,9 +527,9 @@ impl App {
         self.chat_pane(i).map(|p| p.account.clone())
     }
 
-    /// "  ·  Account: Work" for the card of a sleeping chat (None: one account, or the normal one).
+    /// "Work" for the page of a sleeping chat (None: one account, or the normal one).
     pub fn account_note(&self, id: &str) -> Option<String> {
-        (self.several() && !id.is_empty()).then(|| format!("  ·  Account: {}", self.account_name(id)))
+        (self.several() && !id.is_empty()).then(|| self.account_name(id))
     }
 
     /// The chat of pane `id`: its id, and its name for you.
@@ -1172,7 +1172,7 @@ impl App {
         y = (y + 16.0 * s).round();
         let field = Rect::new(x, y, iw, 36.0 * s);
         g.round(field, 8.0 * s, BAR, 1.0);
-        g.outline(field, 8.0 * s, if b.error.is_some() { RED } else { ACCENT }, 1.0);
+        g.outline(field, 8.0 * s, if b.error.is_some() { RED } else { ACCENT.mix(BG, 0.35) }, 1.0);
         let inside = Rect::new(field.x + 12.0 * s, field.y, field.w - 24.0 * s, field.h);
         g.text(&format!("{}▏", b.text), &g.ui, inside, HEAD_TEXT);
         if b.text.is_empty() {
@@ -1211,7 +1211,7 @@ impl App {
             g.round(b.ok, 8.0 * s, TAB_ON, 1.0);
             label(b.ok, ok, &g.ui_bold, TEXT_DIM);
         } else {
-            g.round(b.ok, 8.0 * s, if b.ok.contains(mx, my) { ACCENT.mix(HEAD_TEXT, 0.14) } else { ACCENT }, 1.0);
+            g.round(b.ok, 8.0 * s, if b.ok.contains(mx, my) { ACCENT } else { ACCENT.mix(BG, 0.16) }, 1.0);
             label(b.ok, ok, &g.ui_bold, BAR);
         }
         b.card = card;

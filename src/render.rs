@@ -293,13 +293,14 @@ impl App {
                 let (ox, oy) = self.text_origin(*r);
                 self.paint_thumbs(*id, *r, ox, oy, pics);
             }
+            self.paint_waking(*id, *r);
             self.gfx.unclip();
         }
         self.paint_boxes();
         self.paint_toolbars();
         for d in &self.ui.dividers {
             let hot = matches!(&self.ui.drag, Drag::Divider(x) if x.path == d.path) || d.rect.inset(-self.s(3.0)).contains(self.ui.mouse.0, self.ui.mouse.1);
-            let c = if hot { ACCENT } else { BORDER };
+            let c = if hot { ACCENT.mix(BG, 0.35) } else { BORDER };
             if d.vertical {
                 self.gfx.fill(Rect::new(d.rect.cx().round() - 0.5, d.rect.y, 1.0, d.rect.h), c);
             } else {
@@ -711,26 +712,7 @@ impl App {
             self.ui.cards.push((id, card));
             return;
         }
-        let w = self.s(420.0).min(r.w - self.s(40.0));
-        let h = self.s(150.0);
-        let cr = Rect::new(r.cx() - w / 2.0, r.cy() - h / 2.0, w, h);
-        g.round(cr, self.s(12.0), CARD, 1.0);
-        g.outline(cr, self.s(12.0), BORDER, 1.0);
-        let pad = self.s(20.0);
-        let line = |i: f32, s: &str, f: &windows::Win32::Graphics::DirectWrite::IDWriteTextFormat, c: Rgb| {
-            g.text(s, f, Rect::new(cr.x + pad, cr.y + pad + i * self.s(24.0), cr.w - 2.0 * pad, self.s(22.0)), c);
-        };
-        let head = if d.claude_session.is_some() { format!("Sleeping chat: {title}") } else { format!("Saved tab: {title}") };
-        line(0.0, &head, &g.ui_bold, TEXT);
-        line(1.0, &format!("Folder: {}", if cwd.is_empty() { "-" } else { cwd }), &g.ui, TEXT_DIM);
-        let note = match d.freed_mb {
-            Some(mb) => format!("Asleep. This freed {} of RAM.", fmt_bytes(mb * 1_048_576)),
-            None => "Not started yet, so it uses no RAM.".to_string(),
-        };
-        let account = self.panes.get(&id).and_then(|p| self.account_note(&p.account)).unwrap_or_default();
-        line(2.0, &format!("{note}{account}"), &g.ui, TEXT_DIM);
-        line(3.6, "Press Enter or click here to resume", &g.ui_bold, ACCENT);
-        self.ui.cards.push((id, cr));
+        self.paint_sleeping(id, r, d, cwd, title);
     }
 
     fn paint_search(&self) {

@@ -99,12 +99,12 @@ fn keep_tail(s: &mut String) {
     }
 }
 
-fn has(hay: &[u8], needle: &[u8]) -> bool {
+pub fn has(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
 /// The text blocks of a message ("content" is a string or a list of blocks).
-fn texts(content: &serde_json::Value) -> Vec<&str> {
+pub fn texts(content: &serde_json::Value) -> Vec<&str> {
     match content {
         serde_json::Value::String(s) => vec![s.as_str()],
         serde_json::Value::Array(a) => a

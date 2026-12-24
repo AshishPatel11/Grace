@@ -12,7 +12,8 @@ pub const TAB_HOVER: Rgb = Rgb::hex(0x1B1E25);
 pub const BORDER: Rgb = Rgb::hex(0x262A33);
 pub const TEXT: Rgb = Rgb::hex(0xC9CDD4);
 pub const TEXT_DIM: Rgb = Rgb::hex(0x7D838E);
-pub const ACCENT: Rgb = Rgb::hex(0xD97757);
+/// Grace's copper, as in its logo. (Claude's own orange belongs to Claude.)
+pub const ACCENT: Rgb = Rgb::hex(0xEDBB90);
 pub const GREEN: Rgb = Rgb::hex(0x3FB950);
 pub const AMBER: Rgb = Rgb::hex(0xD8A03A);
 pub const RED: Rgb = Rgb::hex(0xF0605A);
@@ -74,6 +75,18 @@ pub fn resolve(c: Color, colors: &Colors) -> Rgb {
         Color::Named(n) => from(colors[n as usize]).unwrap_or_else(|| slot(n as usize)),
         Color::Indexed(i) => from(colors[i as usize]).unwrap_or_else(|| indexed(i)),
     }
+}
+
+/// How well `a` can be read on `b`: 1 = not at all, 21 = black on white. Small text needs 4.5.
+#[cfg(test)]
+pub fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let part = |v: u8| match v as f32 / 255.0 {
+        v if v <= 0.03928 => v / 12.92,
+        v => ((v + 0.055) / 1.055).powf(2.4),
+    };
+    let light = |c: Rgb| 0.2126 * part(c.0) + 0.7152 * part(c.1) + 0.0722 * part(c.2) + 0.05;
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
 }
 
 pub fn is_default_bg(c: Color) -> bool {

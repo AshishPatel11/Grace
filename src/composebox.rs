@@ -594,7 +594,7 @@ impl App {
             g.round(b.rect, radius, BG, 1.0);
             g.blend(b.rect, radius, (WHITE, 0.085), (WHITE, 0.05), 1.0);
             if active {
-                g.blend_edge(b.rect, radius, (ACCENT, 0.62), (ACCENT, 0.30), 1.0, 1.0);
+                g.blend_edge(b.rect, radius, (ACCENT, 0.50), (ACCENT, 0.24), 1.0, 1.0);
             } else {
                 g.lit_edge(b.rect, radius, 0.17, 0.07, 1.0, 1.0);
             }
@@ -660,8 +660,8 @@ impl App {
                 g.round(b.send, round, WHITE, 0.07);
                 g.icon(I_SEND, b.send, TEXT_DIM);
             } else {
-                g.blend(b.send, round, (ACCENT.mix(WHITE, 0.12 + 0.10 * on_send), 1.0), (ACCENT.mix(BG, 0.12 - 0.12 * on_send), 1.0), 1.0);
-                g.icon(I_SEND, b.send, WHITE);
+                g.blend(b.send, round, (ACCENT.mix(BG, 0.08 - 0.08 * on_send), 1.0), (ACCENT.mix(BG, 0.24 - 0.12 * on_send), 1.0), 1.0);
+                g.icon(I_SEND, b.send, BAR);
             }
         }
     }

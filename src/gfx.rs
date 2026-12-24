@@ -65,6 +65,8 @@ pub struct Gfx {
     round_ends: Option<ID2D1StrokeStyle>,
     /// What `shift` set.
     shifted: Cell<f32>,
+    /// See `see_through`.
+    solid: Cell<f32>,
     coll: IDWriteFontCollection,
     /// 0 regular, 1 bold, 2 italic, 3 bold italic.
     pub fmts: Vec<IDWriteTextFormat>,
@@ -81,6 +83,8 @@ pub struct Gfx {
     pub ui_title: IDWriteTextFormat,
     /// Headings in Claude's chat: [# Title, ## Title].
     pub heads: Vec<IDWriteTextFormat>,
+    /// The page of a sleeping tab: [title, smaller title, text, how to wake it, a key, a folder].
+    pub page: Vec<IDWriteTextFormat>,
     /// The typing box: terminal font, wraps long lines.
     pub boxf: IDWriteTextFormat,
     /// Windows' icon font (Segoe Fluent Icons, or Segoe MDL2 Assets on Windows 10), centred.
@@ -105,6 +109,8 @@ pub struct Gfx {
     widths: RefCell<HashMap<usize, HashMap<String, f32>>>,
     /// Texts of `text_kept`, ready to draw, for each font and size of the box.
     kept: RefCell<HashMap<(usize, u32, u32), HashMap<String, IDWriteTextLayout>>>,
+    /// Texts of `block` and how many lines they have, for each font, width and most lines.
+    blocks: RefCell<HashMap<(usize, u32, usize, String), (IDWriteTextLayout, usize)>>,
     seg_cache: RefCell<(HashMap<(Vec<u16>, u8), IDWriteTextLayout>, HashMap<(Vec<u16>, u8), IDWriteTextLayout>)>,
     /// Symbols and emoji drawn once into small pictures (colour glyphs are slow to draw every frame).
     bmp_cache: RefCell<(HashMap<BmpKey, Pic>, HashMap<BmpKey, Pic>)>,
@@ -252,6 +258,7 @@ impl Gfx {
                 code: Default::default(),
                 round_ends,
                 shifted: Cell::new(0.0),
+                solid: Cell::new(1.0),
                 coll,
                 fmts: vec![dummy.clone(), dummy.clone(), dummy.clone(), dummy.clone()],
                 ui: dummy.clone(),
@@ -264,6 +271,7 @@ impl Gfx {
                 ui_sub_bold: dummy.clone(),
                 ui_title: dummy.clone(),
                 heads: vec![dummy.clone(), dummy.clone()],
+                page: Vec::new(),
                 boxf: dummy.clone(),
                 icons: dummy.clone(),
                 icons_mid: dummy.clone(),
@@ -281,6 +289,7 @@ impl Gfx {
                 coverage: RefCell::new(HashMap::new()),
                 widths: Default::default(),
                 kept: Default::default(),
+                blocks: Default::default(),
                 seg_cache: RefCell::new(Default::default()),
                 bmp_cache: RefCell::new(Default::default()),
                 pics: RefCell::new(HashMap::new()),
@@ -326,6 +335,7 @@ impl Gfx {
         // New fonts can get the addresses of the old ones.
         self.widths.borrow_mut().clear();
         self.kept.borrow_mut().clear();
+        self.blocks.borrow_mut().clear();
         *self.seg_cache.borrow_mut() = Default::default();
         *self.bmp_cache.borrow_mut() = Default::default();
         unsafe {
@@ -386,6 +396,16 @@ impl Gfx {
                 self.ui_format(px * 1.5, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
                 self.ui_format(px * 1.22, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
             ];
+            let words = if self.has_family("Segoe UI Variable Text") { "Segoe UI Variable Text" } else { "Segoe UI" };
+            let tiny = if self.has_family("Segoe UI Variable Small") { "Segoe UI Variable Small" } else { "Segoe UI" };
+            self.page = vec![
+                self.lines_format(big, 28.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, 36.0)?,
+                self.lines_format(big, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, 26.0)?,
+                self.lines_format(words, 14.0, DWRITE_FONT_WEIGHT_NORMAL, 22.0)?,
+                self.ui_format_in(words, 14.0 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?,
+                self.ui_format_in(tiny, 12.0 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, true)?,
+                self.lines_format(&self.family, 13.0, DWRITE_FONT_WEIGHT_NORMAL, 22.0)?,
+            ];
             Ok(())
         }
     }
@@ -427,6 +447,18 @@ impl Gfx {
             f.SetTrimming(&trim, &sign)?;
             Ok(f)
         }
+    }
+
+    /// For `block`: words in the middle, over lines that are `line` high (both at 100%).
+    fn lines_format(&self, family: &str, px: f32, weight: DWRITE_FONT_WEIGHT, line: f32) -> Result<IDWriteTextFormat> {
+        let f = self.ui_format_in(family, px * self.scale, weight, true)?;
+        unsafe {
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+            f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
+            // The letters of Segoe UI stand around a point 0.414 of their size over the baseline.
+            f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line * self.scale, (line / 2.0 + 0.414 * px) * self.scale)?;
+        }
+        Ok(f)
     }
 
     /// Does the main font have this character? If not, DirectWrite falls back
@@ -521,7 +553,7 @@ impl Gfx {
 
     fn brush(&self, c: Rgb, a: f32) -> &ID2D1SolidColorBrush {
         let b = self.brush.as_ref().unwrap();
-        unsafe { b.SetColor(&c.f(a)) };
+        unsafe { b.SetColor(&c.f(a * self.solid.get())) };
         b
     }
 
@@ -617,6 +649,14 @@ impl Gfx {
         // The smoothing for words gives thin lines blue and brown edges.
         unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
         self.text(glyph, &self.icons_mid, Rect::new((r.cx() - w / 2.0).round(), (r.cy() - w / 2.0).round(), w, w), c);
+        unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE) };
+    }
+
+    /// The same around (cx, cy), `px` high.
+    pub fn icon_at(&self, glyph: &str, cx: f32, cy: f32, px: f32, c: Rgb) {
+        let Some(rt) = &self.rt else { return };
+        unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
+        self.text_grow(glyph, &self.icons_big, cx - px, cy, 2.0 * px, px / (16.0 * self.scale), c, 1.0);
         unsafe { rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE) };
     }
 
@@ -826,7 +866,7 @@ impl Gfx {
     /// The same in any two colours, each with its opacity.
     pub fn blend_edge(&self, r: Rect, radius: f32, top: (Rgb, f32), bottom: (Rgb, f32), width: f32, a: f32) {
         let (Some(rt), Some(b)) = (&self.rt, self.grad(top, bottom)) else { return };
-        Self::aim(&b, r, a);
+        Self::aim(&b, r, a * self.solid.get());
         let rr = D2D1_ROUNDED_RECT { rect: d2r(r.inset(width / 2.0)), radiusX: radius - width / 2.0, radiusY: radius - width / 2.0 };
         unsafe {
             rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -857,7 +897,7 @@ impl Gfx {
             b.SetCenter(Vector2 { X: at.0, Y: at.1 });
             b.SetRadiusX(reach.0);
             b.SetRadiusY(reach.1);
-            b.SetOpacity(a);
+            b.SetOpacity(a * self.solid.get());
         }
         self.fill_round(r, radius, &b.into());
     }
@@ -950,7 +990,7 @@ impl Gfx {
             tiles.insert(key.clone(), pic);
         }
         let tiles = self.tiles.borrow();
-        unsafe { rt.DrawBitmap(&tiles[&key], Some(&d2r(r.inset(-pad * r.w / size))), a, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
+        unsafe { rt.DrawBitmap(&tiles[&key], Some(&d2r(r.inset(-pad * r.w / size))), a * self.solid.get(), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
     }
 
     fn draw_icon(&self, rt: &ID2D1HwndRenderTarget, letter: &str, look: IconLook, fmt: &IDWriteTextFormat, size: f32, pad: f32) -> Result<ID2D1Bitmap> {
@@ -1062,6 +1102,44 @@ impl Gfx {
         self.moved(cx, cy, |rt| unsafe { rt.DrawGeometry(&geo, self.brush(c, a), width, self.round_ends.as_ref()) });
     }
 
+    /// One light of the logo's ring: it comes out of the dark ring behind it and gets brighter up
+    /// to its round head. `at`: where the head is, as a part of a whole turn from the top.
+    pub fn comet(&self, cx: f32, cy: f32, radius: f32, width: f32, at: f32, dark: Rgb, head: Rgb) {
+        use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D_SIZE_F};
+        // A blend is straight and cannot follow a ring, so this is four short pieces.
+        const PIECES: usize = 4;
+        const LEN: f32 = 42.0 / 360.0 * std::f32::consts::TAU;
+        let on = |turn: f32| Vector2 { X: radius * turn.sin(), Y: -radius * turn.cos() };
+        let geo = self.shape_of(2, radius, |sink| unsafe {
+            sink.BeginFigure(on(0.0), D2D1_FIGURE_BEGIN_HOLLOW);
+            sink.AddArc(&D2D1_ARC_SEGMENT {
+                // A little longer: no gap to the next one, which goes over it.
+                point: on(LEN + 0.02),
+                size: D2D_SIZE_F { width: radius, height: radius },
+                rotationAngle: 0.0,
+                sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                arcSize: D2D1_ARC_SIZE_SMALL,
+            });
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        let Some(geo) = geo else { return };
+        let end = at * std::f32::consts::TAU;
+        let ink = |k: usize| (dark.mix(head, (k as f32 / PIECES as f32).powf(1.46)), 1.0);
+        self.moved(cx, cy, |rt| unsafe {
+            for k in 0..PIECES {
+                let Some(b) = self.grad(ink(k), ink(k + 1)) else { return };
+                b.SetStartPoint(on(0.0));
+                b.SetEndPoint(on(LEN));
+                b.SetOpacity(self.solid.get());
+                let (sin, cos) = (end - (PIECES - k) as f32 * LEN).sin_cos();
+                rt.SetTransform(&windows_numerics::Matrix3x2 { M11: cos, M12: sin, M21: -sin, M22: cos, M31: self.shifted.get() + cx, M32: cy });
+                rt.DrawGeometry(&geo, &b, width, None);
+            }
+        });
+        let p = on(end);
+        self.disc(cx + p.X, cy + p.Y, width / 2.0, head, 1.0);
+    }
+
     /// Lines from point to point with round ends and corners.
     pub fn stroke(&self, pts: &[(f32, f32)], width: f32, c: Rgb, a: f32) {
         let Some(rt) = &self.rt else { return };
@@ -1086,6 +1164,12 @@ impl Gfx {
             rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx, Y: cy }, radiusX: r, radiusY: r }, self.brush(c, a), width, None);
             rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
         }
+    }
+
+    /// From here on all is drawn see-through (1 = solid again), each part by itself. For big things:
+    /// after a `begin_layer` of a whole pane, Direct2D keeps 6 MB for good.
+    pub fn see_through(&self, a: f32) {
+        self.solid.set(a);
     }
 
     /// Everything until `end_fade` is drawn see-through (`a` = 1: solid), as one picture.
@@ -1281,6 +1365,38 @@ impl Gfx {
         unsafe { rt.DrawTextLayout(Vector2 { X: r.x, Y: r.y }, &box_[s], self.brush(c, a), how) };
     }
 
+    /// Words over at most `max` lines, `w` wide; what does not fit is cut with "…", and `end` always
+    /// stays. Laid out once and kept. Returns how many lines it has too.
+    pub fn block(&self, s: &str, end: &str, fmt: &IDWriteTextFormat, w: f32, max: usize) -> Option<(IDWriteTextLayout, usize)> {
+        let key = (windows::core::Interface::as_raw(fmt) as usize, w.to_bits(), max, format!("{s}{end}"));
+        if let Some(b) = self.blocks.borrow().get(&key) {
+            return Some(b.clone());
+        }
+        let lay = |t: &str| {
+            let l = unsafe { self.dw.CreateTextLayout(&wstr(t), fmt, w.max(1.0), 10_000.0) }.ok()?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            unsafe { l.GetMetrics(&mut m) }.ok()?;
+            Some((l, m.lineCount as usize))
+        };
+        let mut made = lay(&key.3)?;
+        if made.1 > max {
+            let letters: Vec<char> = s.chars().collect();
+            let cut = |n: usize| lay(&format!("{}…{end}", letters[..n].iter().collect::<String>().trim_end()));
+            let (mut fits, mut too_long) = (0, letters.len());
+            while too_long - fits > 1 {
+                let n = (fits + too_long) / 2;
+                if cut(n)?.1 <= max { fits = n } else { too_long = n }
+            }
+            made = cut(fits)?;
+        }
+        let mut all = self.blocks.borrow_mut();
+        if all.len() >= 40 {
+            all.clear();
+        }
+        all.insert(key, made.clone());
+        Some(made)
+    }
+
     /// One line of text drawn `k` times its size (while something grows). It starts at `x`
     /// and its middle is at `cy`; `w` is the room it has.
     pub fn text_grow(&self, s: &str, fmt: &IDWriteTextFormat, x: f32, cy: f32, w: f32, k: f32, c: Rgb, a: f32) {
@@ -1430,9 +1546,13 @@ impl Gfx {
     }
 
     pub fn draw_layout(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Rgb) {
+        self.draw_layout_a(l, x, y, c, 1.0);
+    }
+
+    pub fn draw_layout_a(&self, l: &IDWriteTextLayout, x: f32, y: f32, c: Rgb, a: f32) {
         if let Some(rt) = &self.rt {
             unsafe {
-                rt.DrawTextLayout(Vector2 { X: x, Y: y }, l, self.brush(c, 1.0), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT)
+                rt.DrawTextLayout(Vector2 { X: x, Y: y }, l, self.brush(c, a), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT)
             };
         }
     }

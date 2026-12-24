@@ -167,6 +167,8 @@ pub struct Ui {
     pub closed_at: Option<Instant>,
     pub jump: Vec<(u64, Rect)>,
     pub cards: Vec<(u64, Rect)>,
+    /// Pages of sleeping tabs that fade out, because the tab just woke (sleep.rs).
+    pub waking: Vec<crate::sleep::Waking>,
     /// The link to Claude Code's setup page, on the card of a tab that needs it (missing.rs).
     pub setup_links: Vec<(u64, Rect)>,
     pub tracking: bool,
@@ -960,7 +962,9 @@ impl App {
             return;
         }
         if self.panes.get(&id).is_some_and(|p| p.dormant.is_some()) {
+            let page = self.page_before(id);
             self.start_pane(id, None, false);
+            self.page_goes(page);
             self.invalidate();
         }
     }
@@ -1267,7 +1271,10 @@ impl App {
             if let Some(k) = self.file_hover_key(x, y) {
                 return k;
             }
-            return self.tool_hover_key(x, y);
+            return match self.tool_hover_key(x, y) {
+                0 => self.page_hover_key(x, y),
+                k => k,
+            };
         }
         if let Some(i) = self.ui.tabs.iter().position(|t| t.rect.contains(x, y)) {
             return self.tabs.get(i).map_or(0, |t| t.id | 2 << 40);
@@ -1412,7 +1419,7 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             // A chat says its status again and again. `on_status` knows whether it is new.
             let status = matches!(&ev, AppEvent::Ipc(r) if r.json["cmd"] == "status");
-            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_)) {
+            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_) | AppEvent::Asleep(..)) {
                 paint = true;
             }
             match ev {
@@ -1449,6 +1456,7 @@ impl App {
                 AppEvent::File(ev) => paint |= self.on_file(ev),
                 AppEvent::Projects(news) => paint |= self.on_project_news(news),
                 AppEvent::Share(ev) => paint |= self.on_share(ev),
+                AppEvent::Asleep(id, chat, question, used) => paint |= self.on_asleep(id, chat, question, used),
             }
         }
         self.find_file_tick();
@@ -2025,7 +2033,7 @@ impl App {
                 let Some(p) = self.panes.get(&pid) else { return json!({"ok": false}) };
                 let Some(live) = &p.live else {
                     let link = self.ui.setup_links.iter().find(|l| l.0 == pid).map(|(_, r)| [r.x, r.y, r.w, r.h]);
-                    return json!({"ok": true, "sleeping": true, "lines": [], "setup_link": link, "toast": self.toast.as_ref().map(|t| t.0.clone())});
+                    return json!({"ok": true, "sleeping": true, "lines": [], "setup_link": link, "page": p.chat_info, "toast": self.toast.as_ref().map(|t| t.0.clone())});
                 };
                 let t = live.term.lock();
                 let g = t.grid();
