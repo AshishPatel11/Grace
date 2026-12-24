@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Windows has to know about Grace from the Microsoft Store. pack.py fills in the words in
+     {curly brackets}. The three from identity.json are given by Microsoft (Partner Center > Grace >
+     Product identity) and must be exactly the same, also the big and small letters. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap17="http://schemas.microsoft.com/appx/manifest/uap/windows10/17"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap17 desktop rescap">
+
+  <Identity Name="{name}" Publisher="{publisher}" Version="{version}" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>{title}</DisplayName>
+    <PublisherDisplayName>{publisher_name}</PublisherDisplayName>
+    <Logo>Images\StoreLogo.png</Logo>
+    <!-- An update waits until you close Grace: chats run in it. -->
+    <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Grace" Executable="grace.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="{title}"
+        Description="A light terminal for Claude Code on Windows"
+        BackgroundColor="transparent"
+        Square150x150Logo="Images\Square150x150Logo.png"
+        Square44x44Logo="Images\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Images\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- "grace" starts it from everywhere. Claude Code uses this name to give Grace the limits (src/store.rs). -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="grace.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="grace.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- A terminal starts the programs you ask for, with your rights. -->
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Talking instead of typing. -->
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

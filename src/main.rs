@@ -43,6 +43,7 @@ mod render;
 mod saver;
 mod sidebar;
 mod sleep;
+mod store;
 mod syntax;
 mod theme;
 mod thumbs;
@@ -665,7 +666,7 @@ fn main() {
     let file = args[1..].iter().filter(|a| resume.is_none() && !a.starts_with("--")).find_map(|a| fileview::file_arg(a));
 
     // Only one window: a second launch opens a new tab in the first one.
-    let here = std::env::current_dir().ok().map(|d| d.to_string_lossy().to_string());
+    let here = store::start_folder(std::env::current_dir().ok().map(|d| d.to_string_lossy().to_string()));
     let req = match (&resume, &file) {
         (Some(id), _) => serde_json::json!({"cmd": "new_tab", "resume": id, "cwd": here}).to_string(),
         (_, Some((path, line))) => serde_json::json!({"cmd": "open_file", "path": path, "line": line}).to_string(),
@@ -677,6 +678,7 @@ fn main() {
 
     // First start after the rename from PulseTerm: carry the old folders over.
     config::move_old_folders();
+    store::bring_settings();
 
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

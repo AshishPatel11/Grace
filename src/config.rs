@@ -163,8 +163,8 @@ pub fn data_path() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join("grace-unit-tests");
     }
-    let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
-    PathBuf::from(base).join(if crate::dev() { "Grace-dev" } else { "Grace" })
+    let base = crate::store::folder("APPDATA").unwrap_or_else(|| std::env::var("APPDATA").unwrap_or_else(|_| ".".into()).into());
+    base.join(if crate::dev() { "Grace-dev" } else { "Grace" })
 }
 
 pub fn data_dir() -> PathBuf {
@@ -175,8 +175,12 @@ pub fn data_dir() -> PathBuf {
 
 /// Grace was called PulseTerm before. On the first start after the rename, move the old
 /// folders to the new names, so settings, saved tabs, recent folders and the Whisper
-/// download carry over. The test copy (`--dev`) moves only its own folder.
+/// download carry over. The test copy (`--dev`) moves only its own folder. One from the Store
+/// is too new for old folders, and must not touch those of the normal Grace.
 pub fn move_old_folders() {
+    if crate::store::inside() {
+        return;
+    }
     let mut moves = vec![("APPDATA", "PulseTerm-dev", "Grace-dev")];
     if !crate::dev() {
         moves = vec![("APPDATA", "PulseTerm", "Grace"), ("LOCALAPPDATA", "PulseTerm", "Grace")];
@@ -199,7 +203,7 @@ pub fn move_old_folders() {
     }
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)? {
         let e = e?;

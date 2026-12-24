@@ -10,6 +10,7 @@
 //!   a running program: an update moves it aside, and the next start of Grace is the new one.
 //! - Claude Code's own folders (`~\.claude` and those of extra accounts) are not Grace's. Removing
 //!   Grace leaves them alone.
+//! - Grace from the Microsoft Store never comes here: Windows installs and removes that one (store.rs).
 //! - The test copy (`--dev`) has its own folder, shortcut and line: "Grace-dev".
 
 use std::os::windows::process::CommandExt;
@@ -173,6 +174,9 @@ fn offer(exe: &Path, new: [u16; 4], p: &Place) -> Offer {
 /// Grace was started by hand. True: go on and run this file. False: it was installed, and the
 /// installed one runs now, or you closed the question.
 pub fn at_start() -> bool {
+    if crate::store::inside() {
+        return true;
+    }
     let (Ok(exe), Ok(p)) = (me(), Place::here()) else { return true };
     if exe.parent().is_some_and(|d| same_path(d, &p.dir)) {
         tidy(&p);
@@ -215,6 +219,11 @@ pub fn command(args: &[String]) -> Option<i32> {
     let (install_it, quiet) = (has("--install"), has("--quiet"));
     if !install_it && !has("--uninstall") {
         return None;
+    }
+    if crate::store::inside() {
+        crate::attach_console();
+        println!("This Grace is from the Microsoft Store: Windows installs and removes it (Settings > Apps).");
+        return Some(FAILED);
     }
     // Windows does not remove a folder while a program is "in" it, like this one can be.
     let _ = std::env::set_current_dir(std::env::temp_dir());

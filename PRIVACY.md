@@ -44,6 +44,11 @@ The finished `grace.exe` does not load Windows' files for internet connections (
 
 Everything stays on your PC, in your own user folder.
 
+Grace from the Microsoft Store has the same files in a folder of its own:
+`%LOCALAPPDATA%\Packages\<name of the package>\LocalCache`, with `Roaming\Grace` for the first list below
+and `Local\Grace` for the speech model and, until it is text, what you said to the mic. Windows deletes that folder when you uninstall Grace. On its first
+start it copies the settings of a normal Grace on the same PC.
+
 **`%APPDATA%\Grace`**
 
 | File | What is in it |

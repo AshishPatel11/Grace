@@ -1,0 +1,57 @@
+# The page of Grace Terminal in the Microsoft Store
+
+"Grace" was taken, so the app is called Grace Terminal there. In the window it is Grace.
+
+Copy these texts into Partner Center. Every claim must be true: look at them again when Grace changes.
+
+## Description
+
+Grace needs Claude Code, a program by Anthropic that you install yourself, and an account for it. Grace is not made or endorsed by Anthropic.
+
+Grace is a light terminal for people who keep several Claude Code chats open at once. All chats are in one window, sorted by project, and you see which one works, is done, or waits for you.
+
+- Your memory back: put a chat to sleep and its programs stop. Press Enter and it goes on.
+- Tabs that come back after a restart, and a search over all your old chats.
+- Answers that are easier to read: code boxes with a Copy button, links to click, small pictures.
+- Files next to the chat, at the right line, with what changed since the last commit.
+- Talk instead of typing: hold Right Alt and speak English. Your PC makes the text itself.
+- Your dev server one click away: open it in the browser, or share it with a private link.
+- Work and private account side by side, each with its own sign-in.
+
+PowerShell, Git Bash and Command Prompt work in it too.
+
+Grace has no tracking, no statistics and no account. It is free and open source, with the MIT licence.
+
+The answers in a chat come live from an AI (Claude) that runs in Claude Code. They can be wrong. Report a problem at https://github.com/AshishPatel11/Grace/issues
+
+## Short description
+
+A light terminal for Claude Code on Windows. Every chat in one window, sorted by project.
+
+## Search terms (at most seven, no names of other products)
+
+terminal, console, command line, developer tools, tabs, projects, voice typing
+
+## Fields
+
+| Field | Value |
+|---|---|
+| Category | Developer tools |
+| Price | Free |
+| Website | https://grace.ashish-patel.dev |
+| Support | https://github.com/AshishPatel11/Grace/issues |
+| Privacy policy | https://github.com/AshishPatel11/Grace/blob/main/PRIVACY.md |
+| Generative AI | Yes |
+| Backup to OneDrive | No: Grace keeps parts of chats in its files, and PRIVACY.md says they stay on the PC |
+| Age rating questions | All "No", but online content (AI answers) and offensive language "Yes" |
+| Pictures | At least one, 1366 x 768 or bigger, with example names only |
+
+## Notes for certification (only Microsoft reads this)
+
+Grace is a terminal, like Windows Terminal. It shows the programs you start in its tabs.
+
+- **runFullTrust:** a terminal has to start other programs (PowerShell, Git Bash, Command Prompt, Claude Code) with the rights of the user.
+- **microphone:** only for "talk instead of typing", while the user holds the key or switched the mic on. The speech becomes text on the PC.
+- **How to test it without Claude Code:** start Grace, press the small arrow next to the + button on top and choose PowerShell. Type a command. Without Claude Code, Grace says that it is missing and where to get it.
+- **Download:** the first time the mic is used, Grace downloads the open source speech engine whisper.cpp and its model (about 160 MB) from github.com and huggingface.co, and checks each file with a fixed SHA-256 fingerprint. This is only for the voice typing that the description names.
+- **Live generative AI:** the chats are made by Claude Code, a program of Anthropic that the user installs and signs in to. Grace only shows it, and makes no AI answers itself.

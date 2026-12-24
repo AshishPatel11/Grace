@@ -1,6 +1,6 @@
 [package]
 name = "grace"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "A light terminal for Claude Code on Windows"
 license = "MIT"
@@ -54,6 +54,7 @@ features = [
   "Win32_System_ProcessStatus",
   "Win32_System_SystemInformation",
   "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Media",

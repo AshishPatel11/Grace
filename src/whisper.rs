@@ -85,9 +85,13 @@ pub fn model(name: &str) -> &'static Asset {
 
 /// `%LOCALAPPDATA%\Grace\whisper`. Until the first normal start after the rename moves
 /// it (config::move_old_folders), the download may still sit under the old name
-/// (PulseTerm): use it there rather than download it again.
+/// (PulseTerm): use it there rather than download it again. One from the Store has a folder of
+/// its own (store.rs).
 pub fn dir() -> PathBuf {
     let base = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into()));
+    if let Some(own) = crate::store::folder("LOCALAPPDATA") {
+        return own.join("Grace").join("whisper");
+    }
     let new = base.join("Grace").join("whisper");
     let old = base.join("PulseTerm").join("whisper");
     if !new.exists() && old.exists() {

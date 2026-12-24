@@ -11,6 +11,7 @@ purpose in [PLAN.md](PLAN.md).
 - [The test copy](#the-test-copy)
 - [Tests](#tests)
 - [A release](#a-release)
+- [The Microsoft Store](#the-microsoft-store)
 - [Look and movement](#look-and-movement)
 - [Known and not fixed](#known-and-not-fixed)
 
@@ -135,6 +136,25 @@ pane.
 
 Every push and pull request runs the unit tests and a release build
 ([test.yml](../.github/workflows/test.yml)). It also checks that `grace.exe` needs only Windows' own files.
+
+## The Microsoft Store
+
+The Store has the same `grace.exe`, in a package. What Grace does differently there is in
+[store.rs](../src/store.rs). The Store signs the package, so Windows shows no warning.
+
+1. Take the `grace.exe` that GitHub built (your own build has your Windows user name in it). Put its path in
+   `GRACE_EXE` and run `python packaging/store/pack.py`. It makes `target/store/Grace-…-x64.msix`.
+2. The names in `packaging/store/identity.json` come from Partner Center (Grace > Product identity).
+   They are not secret.
+3. Upload the file in Partner Center. The texts for the page are in
+   [listing.md](../packaging/store/listing.md).
+
+A Store version cannot begin with 0, so the first number is one higher there: 0.1.0 is 1.1.0.
+
+**Try it on your own PC.** Switch on Developer Mode in Windows' settings. Then, in PowerShell:
+`Add-AppxPackage -Register target\store\app\AppxManifest.xml`. That starts nothing. The test copy is
+`grace.exe --dev`, with the full path `%LOCALAPPDATA%\Microsoft\WindowsApps\grace.exe`. To remove it:
+`Get-AppxPackage AshishPatel.GraceTerminal | Remove-AppxPackage`.
 
 ## Look and movement
 

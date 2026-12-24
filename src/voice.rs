@@ -633,7 +633,7 @@ fn whisper_listen(session: u64, model: &str, wav: Option<&str>, out: &Out, stop:
             })();
             let _ = mci(&format!("close {rec}"));
             recorded?;
-            (path, true)
+            (crate::store::show(path).map_err(|e| format!("the recording could not be moved: {e}"))?, true)
         }
     };
     // Less than half a second of sound (a 44-byte header + 16000 bytes/s): nothing said.

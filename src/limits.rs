@@ -105,7 +105,7 @@ fn plain_path(exe: &Path) -> String {
 /// Grace's settings file for Claude. Looked at before every start: Claude does not start at all
 /// when a file it is told to read is missing.
 fn settings_file() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
+    let exe = crate::store::alias().or_else(|| std::env::current_exe().ok())?;
     let command = format!("{}{} --status", plain_path(&exe), if crate::dev() { " --dev" } else { "" });
     // Claude mixes this with your own settings key by key. So a timer you set there for your own
     // status line would run this too, every few seconds in every chat: once an hour wins.
