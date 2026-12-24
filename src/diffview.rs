@@ -155,7 +155,7 @@ impl App {
     pub fn open_diff_view(&mut self, id: u64) {
         let Some(root) = self.pane_repo(id) else { return };
         let Some(files) = changed_files(&root) else {
-            self.show_toast("git did not answer here (is git installed?).".into());
+            self.show_toast(crate::missing::git_says());
             return;
         };
         if files.is_empty() {

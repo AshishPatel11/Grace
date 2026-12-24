@@ -82,8 +82,26 @@ fn file_url_to_path(u: &str) -> String {
     String::from_utf8_lossy(&out).replace('/', "\\")
 }
 
+/// A path to another PC ("\\server\share\x.png"), with any kind of slashes. Windows goes there
+/// when a program only asks if the file exists, and signs you in there: that PC gets a proof of
+/// your password it can work on. So a path from a chat's text must not reach the disk when it is
+/// one of these. Only your click may do that.
+/// "\\?\...", "\\.\..." and "\??\..." can mean the same, so they count too.
+pub fn on_network(path: &str) -> bool {
+    let b = path.as_bytes();
+    let slash = |i: usize| matches!(b.get(i), Some(b'\\' | b'/'));
+    slash(0) && (slash(1) || b.get(1) == Some(&b'?'))
+}
+
+/// Does it look like "\\server\share..."? (Code has things like "\\d+" in it.)
+fn names_a_share(path: &str) -> bool {
+    let mut parts = path.get(2..).unwrap_or_default().split(['\\', '/']);
+    let name = |p: Option<&str>| p.is_some_and(|p| p.chars().any(char::is_alphanumeric) && p.chars().all(|c| c.is_alphanumeric() || "._-$@".contains(c)));
+    name(parts.next()) && name(parts.next())
+}
+
 /// Image file paths in one screen row that exist on disk (full paths, or paths relative
-/// to `cwd`). Used for thumbnails.
+/// to `cwd`). Used for thumbnails, so nobody clicked: not for paths to another PC.
 pub fn image_paths_in(text: &str, cwd: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut full_spans: Vec<(usize, usize)> = Vec::new();
@@ -105,7 +123,7 @@ pub fn image_paths_in(text: &str, cwd: Option<&str>) -> Vec<String> {
                 full_spans.push((m.start(), m.end()));
                 path
             };
-            if !out.contains(&full) && Path::new(&full).is_file() {
+            if !out.contains(&full) && !on_network(&full) && Path::new(&full).is_file() {
                 out.push(full);
             }
         }
@@ -122,6 +140,26 @@ pub enum OpenWith {
     Editor,
     /// Everything else (PDF, video, pictures, Office files): the app Windows uses for it.
     DefaultApp,
+    /// A program, or a file that Windows runs like one: only shown in File Explorer.
+    Show,
+}
+
+/// Links that a click may open. A program can put any address behind a word ("\e]8;;..."), and for
+/// Windows "open" also means: run this program, or start the app that knows "ms-something:".
+pub fn is_web(url: &str) -> bool {
+    ["http://", "https://", "mailto:"].iter().any(|s| url.get(..s.len()).is_some_and(|u| u.eq_ignore_ascii_case(s)))
+}
+
+/// Does Windows run this kind of file, or change something with it, when it is opened? Its own
+/// list (`win::is_dangerous`) misses these.
+fn runs(path: &str) -> bool {
+    const MORE: &[&str] = &[
+        ".exe", ".com", ".scr", ".pif", ".cpl", ".msi", ".msp", ".lnk", ".url", ".hta", ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".reg", ".inf",
+        ".jar", ".jnlp", ".pyw", ".pyz", ".pyc", ".msc", ".chm", ".xll", ".appref-ms", ".application", ".msix", ".msixbundle", ".appx", ".appxbundle",
+        ".appinstaller", ".diagcab", ".settingcontent-ms", ".library-ms", ".search-ms", ".searchconnector-ms", ".website", ".theme", ".themepack",
+        ".iso", ".img", ".vhd", ".vhdx", ".rdp",
+    ];
+    ext_of(path).is_some_and(|e| MORE.iter().any(|m| e.trim_end().eq_ignore_ascii_case(m)) || crate::win::is_dangerous(&e))
 }
 
 /// Files that are code or plain text. These open in the editor even when Windows has an
@@ -142,7 +180,11 @@ pub fn is_code(path: &str) -> bool {
 pub fn open_with(path: &str, line: Option<u32>, is_dir: bool, has_app: bool) -> OpenWith {
     if is_dir {
         OpenWith::Explorer
-    } else if line.is_some() || is_code(path) || !has_app {
+    } else if line.is_some() || is_code(path) {
+        OpenWith::Editor
+    } else if runs(path) {
+        OpenWith::Show
+    } else if !has_app {
         OpenWith::Editor
     } else {
         OpenWith::DefaultApp
@@ -244,7 +286,8 @@ pub fn find_at<T>(term: &Term<T>, at: Point, cwd: Option<&str>) -> Option<Link> 
                 } else {
                     path
                 };
-                if !Path::new(&full).exists() {
+                // On another PC: is it there? A click finds out, not the mouse moving over it.
+                if if on_network(&full) { !names_a_share(&full) } else { !Path::new(&full).exists() } {
                     continue;
                 }
                 Target::File { path: full, line, col }
@@ -258,6 +301,62 @@ pub fn find_at<T>(term: &Term<T>, at: Point, cwd: Option<&str>) -> Option<Link> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_a_path_to_another_pc() {
+        for p in [
+            r"\\server\share\x.png", "//server/share/x.png", r"\/server\share\x.png", r"/\server/share/x.png", r"\\?\UNC\server\share\x.png",
+            "//?/UNC/server/share/x.png", r"\\.\UNC\server\share\x.png", r"\??\UNC\server\share\x.png", r"\\server@SSL\DavWWWRoot\x.png", r"\\", "//",
+        ] {
+            assert!(on_network(p), "{p}");
+        }
+        for p in [r"C:\a\x.png", "C:/a/x.png", r"C:\\a\\x.png", r"a\\b\x.png", "a//b/x.png", r"\a\x.png", "/a/x.png", r"..\..\x.png", "x.png", r"\", ""] {
+            assert!(!on_network(p), "{p}");
+        }
+        assert!(names_a_share(r"\\server\share\x.png") && names_a_share("//10.0.0.5/c$") && names_a_share(r"\\wsl$\Ubuntu\x"));
+        assert!(!names_a_share(r"\\d+\\w") && !names_a_share(r"\\n") && !names_a_share(r"\\.\pipe\x") && !names_a_share(r"\\server"));
+    }
+
+    /// "\\.\C:\..." starts like a path to another PC, but Windows does find the file here. So this
+    /// test sees it when somebody asks the disk.
+    #[test]
+    fn small_pictures_never_ask_another_pc() {
+        let dir = std::env::temp_dir().join(format!("grace-links-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("img")).unwrap();
+        std::fs::write(dir.join("img").join("x.png"), "x").unwrap();
+        let here = dir.to_str().unwrap();
+        for start in [r"\\.\", r"\\?\", "//./", r"\/.\"] {
+            assert!(Path::new(&format!(r"{start}{here}\img\x.png")).is_file(), "{start}");
+        }
+        let full = format!(r"{here}\img\x.png");
+        assert_eq!(image_paths_in(&format!("see {full}"), None), [full.clone()]);
+        assert_eq!(image_paths_in("see img/x.png", Some(here)), [full.clone()]);
+        // The same file, by a path that starts with two slashes, or from such a folder.
+        for start in [r"\\.\", r"\\?\"] {
+            assert!(!image_paths_in(&format!("see {start}{full}"), None).iter().any(|p| on_network(p)), "{start}");
+        }
+        for start in [r"\\.\", r"\\?\", "//./", r"\/.\"] {
+            assert!(image_paths_in(r"see img/x.png and img\x.png", Some(&format!("{start}{here}"))).is_empty(), "{start}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn link_in(text: &str, col: usize, cwd: Option<&str>) -> Option<Target> {
+        use alacritty_terminal::{event::VoidListener, term::test::TermSize, vte::ansi};
+        let mut t = Term::new(Default::default(), &TermSize::new(200, 3), VoidListener);
+        ansi::Processor::<ansi::StdSyncHandler>::new().advance(&mut t, text.as_bytes());
+        find_at(&t, Point::new(Line(0), Column(col)), cwd).map(|l| l.target)
+    }
+
+    /// The link is there without a look at the disk: this server does not exist.
+    #[test]
+    fn a_path_to_another_pc_can_be_clicked() {
+        let file = |p: &str| Some(Target::File { path: p.into(), line: None, col: None });
+        assert_eq!(link_in(r"see \\grace.invalid\share\x.png", 10, None), file(r"\\grace.invalid\share\x.png"));
+        assert_eq!(link_in("see src/a.rs", 6, Some(r"\\grace.invalid\share")), file(r"\\grace.invalid\share\src\a.rs"));
+        assert_eq!(link_in(r"a regex: \\d+\\w+ and \\n", 11, None), None);
+        assert_eq!(link_in(r"C:\no\such\file.png", 5, None), None);
+    }
 
     #[test]
     fn reads_file_links() {
@@ -285,6 +384,13 @@ mod tests {
         // No app for it: the editor.
         assert_eq!(open_with(r"C:\a\notes.zzz", None, false, false), OpenWith::Editor);
         assert_eq!(open_with(r"C:\a", None, true, false), OpenWith::Explorer);
+        // What Windows would run is only shown, whatever the app for it is. Scripts are text here.
+        for f in ["setup.exe", "SETUP.EXE", "page.hta", "x.lnk", "x.vbs", "x.jar", "x.msi", "x.reg", "a.pdf.scr", "disk.iso"] {
+            assert_eq!(open_with(&format!(r"C:\a\{f}"), None, false, true), OpenWith::Show, "{f}");
+            assert_eq!(open_with(&format!(r"C:\a\{f}"), None, false, false), OpenWith::Show, "{f}");
+        }
+        assert_eq!(open_with(r"C:\a\run.bat", None, false, true), OpenWith::Editor);
+        assert_eq!(open_with(r"C:\a.exe", None, true, false), OpenWith::Explorer);
     }
 
     #[test]
@@ -292,5 +398,20 @@ mod tests {
         assert_eq!(ext_of(r"C:\a.b\file.PDF").as_deref(), Some(".PDF"));
         assert_eq!(ext_of(r"C:\a.b\Makefile"), None);
         assert_eq!(ext_of(r"C:\a\.gitignore"), None);
+    }
+
+    /// A program can put any address behind a word.
+    #[test]
+    fn only_web_and_mail_links_open() {
+        for u in ["https://example.com/a", "HTTP://example.com", "http://localhost:3000", "mailto:a@example.com"] {
+            assert!(is_web(u), "{u}");
+        }
+        for u in ["C:\\Windows\\System32\\calc.exe", "calc.exe", "\\\\server\\share\\x.exe", "ms-settings:", "search-ms:query=x", "FILE:///C:/x.exe", " https://a", "https:/a", "http", "", "é"] {
+            assert!(!is_web(u), "{u}");
+        }
+        // Behind a word in the terminal, "\e]8;;<address>\e\\word\e]8;;\e\\".
+        let word = |u: &str| link_in(&format!("\x1b]8;;{u}\x1b\\word\x1b]8;;\x1b\\"), 1, None);
+        assert_eq!(word("C:\\x\\calc.exe"), Some(Target::Url("C:\\x\\calc.exe".into())));
+        assert_eq!(word("file:///C:/x/calc.exe"), Some(Target::File { path: "C:\\x\\calc.exe".into(), line: None, col: None }));
     }
 }

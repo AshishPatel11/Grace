@@ -1,0 +1,45 @@
+# Unit tests and a release build, on each push and pull request.
+#
+# Not here: the window tests (tests/window). They open real windows, move a mouse in them and
+# measure frames, and that needs a desktop. Run them on your own PC before a release:
+#   python tests/window/run_all.py
+name: Test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # Actions are pinned to a full commit: a tag can be moved to other code, a commit cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Rust is on GitHub's Windows machines already.
+      - name: Versions
+        run: |
+          rustc -vV
+          cargo -V
+
+      - name: Unit tests
+        run: cargo test --locked
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      # Grace must start on a PC where nobody installed Microsoft's C runtime.
+      - name: No C runtime needed
+        shell: pwsh
+        run: ./.github/check-exe.ps1 target/release/grace.exe

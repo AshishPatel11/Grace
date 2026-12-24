@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grace: intro and loading</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#0B0D11;color:#EEF1F5;font:16px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+#intro{display:block;width:100%;height:100vh}
+.bar{position:absolute;left:0;right:0;top:calc(100vh - 84px);display:flex;justify-content:center;gap:12px}
+button{font:inherit;font-weight:600;color:#EEF1F5;background:#272C36;border:1px solid #3A414E;border-radius:10px;padding:9px 20px;cursor:pointer;transition:background .16s}
+button:hover{background:#323947}
+button:focus-visible{outline:2px solid #8FB4E6;outline-offset:3px}
+section{max-width:1120px;margin:0 auto;padding:72px 32px 96px}
+h2{font-size:30px;font-weight:600;letter-spacing:-.01em}
+p{color:#A9B2BF;margin:6px 0 0}
+.load{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:32px;margin-top:20px}
+#big{width:min(720px,100%);aspect-ratio:1;display:block}
+.small{display:grid;gap:36px;min-width:260px}
+.line{display:flex;align-items:center;gap:20px}
+</style>
+</head>
+<body>
+<main>
+<canvas id="intro" role="img" aria-label="The word grace turns into light and becomes the Grace logo"></canvas>
+<div class="bar"><button id="again">Play the intro again</button></div>
+<section>
+<h2>Loading</h2>
+<p>It repeats every 6 seconds. Small sizes show only the ring and the prompt.</p>
+<div class="load">
+<canvas id="big" role="img" aria-label="Loading"></canvas>
+<div class="small">
+<div class="line"><canvas id="mid" style="width:96px;height:96px" role="img" aria-label="Loading"></canvas><span>Opening your chats</span></div>
+<div class="line"><canvas id="tiny" style="width:36px;height:36px" role="img" aria-label="Loading"></canvas><span>Loading</span></div>
+</div>
+</div>
+</section>
+</main>
+<script src="../../assets/logo/motion/grace-motion.js"></script>
+<script>
+const at = (id) => document.getElementById(id);
+const intro = GraceMotion.play(at("intro"), "intro");
+at("again").onclick = () => intro.replay();
+for (const id of ["big", "mid", "tiny"]) GraceMotion.play(at(id), "loading");
+</script>
+</body>
+</html>

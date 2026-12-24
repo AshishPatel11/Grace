@@ -57,8 +57,8 @@ pub struct Config {
     /// Drag with the mouse selects text even when the program (Claude) uses the mouse.
     /// A click without dragging still goes to the program.
     pub mouse_select: bool,
-    /// The mic button. "auto" = Whisper on this PC (downloaded on first start, about
-    /// 160 MB). Or Windows' own engines: "windows" (modern, else offline), "modern",
+    /// The mic button. "auto" = Whisper on this PC (downloaded when you first click
+    /// the mic, about 160 MB). Or Windows' own engines: "windows" (modern, else offline), "modern",
     /// "offline", or "win+h" (open Windows' voice typing panel, the old way).
     pub voice_engine: String,
     /// The Whisper model: "base.en" (148 MB, fast) or "small.en" (488 MB, better with
@@ -87,18 +87,14 @@ pub struct Profile {
 impl Default for Config {
     fn default() -> Self {
         let home = std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\".into());
-        let work = if Path::new("J:\\Projects\\Classpulse").exists() {
-            "J:\\Projects\\Classpulse".to_string()
-        } else {
-            home
-        };
         let mut profiles = vec![
             Profile {
                 name: "Claude".into(),
-                command: "claude --dangerously-skip-permissions".into(),
-                cwd: Some(work.clone()),
+                // Claude asks before it changes something. Who does not want that writes it here.
+                command: "claude".into(),
+                cwd: Some(home.clone()),
             },
-            Profile { name: "PowerShell".into(), command: "powershell.exe -NoLogo".into(), cwd: Some(work) },
+            Profile { name: "PowerShell".into(), command: "powershell.exe -NoLogo".into(), cwd: Some(home) },
         ];
         if Path::new("C:\\Program Files\\Git\\bin\\bash.exe").exists() {
             profiles.push(Profile {
@@ -113,7 +109,7 @@ impl Default for Config {
             font_size: 11.0,
             scrollback_lines: 10_000,
             default_profile: "Claude".into(),
-            claude_command: "claude --dangerously-skip-permissions".into(),
+            claude_command: "claude".into(),
             fallback_shell: "powershell.exe -NoLogo".into(),
             ram_warn_mb: 1024,
             editor: "code".into(),
@@ -153,15 +149,26 @@ impl Config {
 
     /// True when the profile starts Claude directly (no shell under it).
     pub fn is_claude_command(command: &str) -> bool {
-        let first = command.trim().trim_start_matches('"').split([' ', '"']).next().unwrap_or("");
+        let t = command.trim();
+        // "C:\Users\Ann Lee\claude.exe" has a space inside the quotes.
+        let first = t.strip_prefix('"').map_or_else(|| t.split(' ').next(), |t| t.split('"').next()).unwrap_or("");
         let exe = first.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
         exe == "claude" || exe == "claude.exe"
     }
 }
 
-pub fn data_dir() -> PathBuf {
+/// Where Grace keeps its settings and saved tabs. It can be that the folder is not there yet.
+pub fn data_path() -> PathBuf {
+    // Unit tests run without `--dev`. They must never write in the real folder.
+    if cfg!(test) {
+        return std::env::temp_dir().join("grace-unit-tests");
+    }
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
-    let dir = PathBuf::from(base).join(if crate::dev() { "Grace-dev" } else { "Grace" });
+    PathBuf::from(base).join(if crate::dev() { "Grace-dev" } else { "Grace" })
+}
+
+pub fn data_dir() -> PathBuf {
+    let dir = data_path();
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -236,7 +243,7 @@ fn default_file_text(cfg: &Config) -> String {
          # editor           : \"code\" opens clicked files in VS Code at the line. \"\" = default app.\n\
          # open_files_in    : Ctrl+click on a path: \"grace\" shows it next to the chat, \"editor\" opens your editor.\n\
          # status_in_grace  : limits, model and context show in Grace. false = your own status line in the chat.\n\
-         # voice_engine     : the mic. \"auto\" = Whisper on this PC (downloaded once, about 160 MB).\n\
+         # voice_engine     : the mic. \"auto\" = Whisper on this PC (downloaded when you first click the mic, about 160 MB).\n\
          #                    Or Windows' engines: \"windows\", \"modern\", \"offline\", \"win+h\".\n\
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\
          # voice_language   : like \"en-IN\" for Windows' modern engine. \"\" = Windows' speech language.\n\
@@ -311,4 +318,36 @@ pub const SESSION_FILES: [&str; 2] = ["session.json", "session.copy.json"];
 
 pub fn load_session() -> Option<SavedSession> {
     crate::saver::read(&data_dir())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// New users: Claude asks before it changes something, and starts in their own folder.
+    #[test]
+    fn a_first_start_is_safe() {
+        let c = Config::default();
+        assert_eq!((c.claude_command.as_str(), c.profile("Claude").command.as_str()), ("claude", "claude"));
+        assert_eq!(c.profile("Claude").cwd, std::env::var("USERPROFILE").ok());
+        assert!(!default_file_text(&c).contains("dangerously"));
+    }
+
+    #[test]
+    fn a_settings_file_keeps_what_is_in_it() {
+        let own = "claude_command = \"claude --dangerously-skip-permissions\"\n[[profiles]]\nname = \"Claude\"\ncommand = \"claude --model opus\"\n";
+        let c: Config = toml::from_str(own).unwrap();
+        assert_eq!(c.claude_command, "claude --dangerously-skip-permissions");
+        assert_eq!(c.profile("Claude").command, "claude --model opus");
+    }
+
+    #[test]
+    fn knows_a_claude_command() {
+        for yes in ["claude", "claude --resume 1", "CLAUDE.exe", r"C:\x\claude.exe -c", r#""C:\Users\Ann Lee\.local\bin\claude.exe" -c"#] {
+            assert!(Config::is_claude_command(yes), "{yes}");
+        }
+        for no in ["", "\"", "claudette", "powershell.exe -NoLogo", r#""C:\claude x\cmd.exe" claude"#] {
+            assert!(!Config::is_claude_command(no), "{no}");
+        }
+    }
 }

@@ -35,13 +35,13 @@ for _ in range(4): seen.append(active()["title"]); key(TAB,True)
 check("Ctrl+Tab stays in the project",seen==["Fix the login redirect","PowerShell","Webhook retry tests","Fix the login redirect"],seen); key(TAB,True,True); key(TAB,True,True); check("Ctrl+Shift+Tab goes back, round too",active()["title"]=="Webhook retry tests",active()["title"])
 click(*mid(row("Webhook retry tests")["rect"])); order=[g[0] for g in groups()]; seen=[]
 for _ in range(len(order)+1): seen.append(active()["project"]); key(OVER,True)
-check("Ctrl+` goes through the projects, round and round",seen==[order[(order.index("Classpulse")+k)%len(order)] for k in range(len(order)+1)],(seen,order)); key(OVER,True,True); check("Ctrl+Shift+` goes back, to the tab you left",active()["title"]=="Webhook retry tests",active()["title"])
+check("Ctrl+` goes through the projects, round and round",seen==[order[(order.index("Harbor")+k)%len(order)] for k in range(len(order)+1)],(seen,order)); key(OVER,True,True); check("Ctrl+Shift+` goes back, to the tab you left",active()["title"]=="Webhook retry tests",active()["title"])
 click(*mid(row("Release notes draft")["rect"])); key(TAB,True); check("a project with one tab: Ctrl+Tab stays and says why",active()["title"]=="Release notes draft" and "Ctrl+`" in (s(cmd="menu_pick",menu="tab",tab=active()["index"])["toast"] or "")); key(0x32,True,True)
 # fold and unfold
-time.sleep(.6); click(*mid(row("Classpulse")["rect"])); check("folds",dict(groups())["Classpulse"]==[]); check("glides",side()["moving"]); time.sleep(.35); check("then stops",not side()["moving"])
-gt.shot("s2_folded"); click(*mid(row("Classpulse")["rect"])); check("unfolds",len(dict(groups())["Classpulse"])==3)
+time.sleep(.6); click(*mid(row("Harbor")["rect"])); check("folds",dict(groups())["Harbor"]==[]); check("glides",side()["moving"]); time.sleep(.35); check("then stops",not side()["moving"])
+gt.shot("s2_folded"); click(*mid(row("Harbor")["rect"])); check("unfolds",len(dict(groups())["Harbor"])==3)
 # drag a project up; it must not fold
-a=mid(row("pulse-term")["rect"]); b=mid(row("Classpulse")["rect"])
+a=mid(row("pulse-term")["rect"]); b=mid(row("Harbor")["rect"])
 s(cmd="mouse",do="down",x=a[0],y=a[1])
 for k in range(1,9): s(cmd="mouse",do="move",x=a[0],y=a[1]+(b[1]-a[1])*k/8)
 s(cmd="mouse",do="up",x=b[0],y=b[1]); g=[x[0] for x in groups()]
@@ -50,14 +50,14 @@ check("active tab kept",active()["project"]=="storefront")
 # drag a tab inside its project; another project does not take it
 time.sleep(.6); a=mid(row("Webhook retry tests")["rect"]); b=mid(row("Fix the login redirect")["rect"]); c=mid(row("notes")["rect"])
 s(cmd="mouse",do="down",x=a[0],y=a[1]); s(cmd="mouse",do="move",x=b[0],y=b[1]); s(cmd="mouse",do="up",x=b[0],y=b[1])
-check("tab dragged up",dict(groups())["Classpulse"][0]=="Webhook retry tests",groups())
+check("tab dragged up",dict(groups())["Harbor"][0]=="Webhook retry tests",groups())
 time.sleep(.6); a=mid(row("Webhook retry tests")["rect"]); s(cmd="mouse",do="down",x=a[0],y=a[1]); s(cmd="mouse",do="move",x=c[0],y=c[1]+30); s(cmd="mouse",do="up",x=c[0],y=c[1]+30)
-check("tab stays in project","Webhook retry tests" in dict(groups())["Classpulse"])
+check("tab stays in project","Webhook retry tests" in dict(groups())["Harbor"])
 # menus
 i=next(t["index"] for t in s(cmd="list")["tabs"] if t["title"]=="Release notes draft")
 m=s(cmd="menu_pick",menu="tab",tab=i,label="storefront"); check("Move to project",("Release notes draft" in dict(groups())["storefront"]) and "notes" not in dict(groups()),(m["items"],groups()))
 i=next(t["index"] for t in s(cmd="list")["tabs"] if t["title"]=="Release notes draft"); s(cmd="menu_pick",menu="tab",tab=i,label="Back to its own"); check("and back","Release notes draft" in dict(groups()).get("notes",[]),groups())
-i=next(t["index"] for t in s(cmd="list")["tabs"] if t["project"]=="Classpulse")
+i=next(t["index"] for t in s(cmd="list")["tabs"] if t["project"]=="Harbor")
 s(cmd="menu_pick",menu="project",tab=i,label="Rename"); [key(8) for _ in range(12)]; s(cmd="type",text="School app"); gt.shot("s3_rename"); key(13); check("rename project","School app" in dict(groups()),groups())
 s(cmd="menu_pick",menu="project",tab=i,label="Sky"); s(cmd="menu_pick",menu="project",tab=i,label="Move up"); check("Move up",groups()[0][0]=="School app",groups())
 # double-click renames a tab in its row

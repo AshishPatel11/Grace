@@ -30,14 +30,14 @@ def sheet(name):
     out.save(gt.SHOTS/name); print(gt.SHOTS/name,out.size); parts.clear()
 
 go("Fix the login redirect")
-check("open project's card is big",(H("Classpulse"),H("Fix the login redirect"),H("storefront"),H("Cart totals are wrong"))==(58,48,44,30))
+check("open project's card is big",(H("Harbor"),H("Fix the login redirect"),H("storefront"),H("Cart totals are wrong"))==(58,48,44,30))
 check("words",[row(t)["says"] for t in("Fix the login redirect","Webhook retry tests","Cart totals are wrong")]==["Working","Waiting for your answer","Idle"],[r.get("says") for r in side()["rows"]])
 s(cmd="age",tab=1,secs=125); check("how long",row("Fix the login redirect")["says"]=="Working for 2 min")
 # press on a tab of another project: it opens, but nothing moves until the button is up
 b=[r["rect"] for r in side()["rows"]]; p=mid(row("Project sidebar for Grace")); down(*p); time.sleep(.1)
 check("opens on press",act()=="Project sidebar for Grace"); check("nothing moves while pressed",[r["rect"] for r in side()["rows"]]==b)
 up(*p); check("grows on release",side()["moving"]); time.sleep(.09); snap("mid")
-time.sleep(.4); check("then rests",not side()["moving"]); check("now this card is big",(H("pulse-term"),H("Classpulse"))==(58,44))
+time.sleep(.4); check("then rests",not side()["moving"]); check("now this card is big",(H("pulse-term"),H("Harbor"))==(58,44))
 # a double click in another project renames that tab, though its row moved after the first click
 time.sleep(.6); p=mid(row("Cart totals are wrong")); click(p); click(p); time.sleep(.35); snap("rename")
 check("double click = rename",act()=="Cart totals are wrong"); [s(cmd="key",vk=v) for v in(0x1B,)]; check("nothing closed",len(tabs())==8)

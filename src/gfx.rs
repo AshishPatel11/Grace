@@ -138,6 +138,9 @@ pub struct Pixels {
     pub clear: bool,
 }
 
+/// Picture files bigger than this are not shown.
+const MAX_PICTURE_FILE: u64 = 100 << 20;
+
 /// Decodes a picture on any thread (slow for big ones). Shrunk to at most `max` on its long side.
 pub fn pixels(src: &PicSource, max: u32) -> Option<Pixels> {
     use windows::Win32::Graphics::Imaging::{CLSID_WICImagingFactory, IWICImagingFactory};
@@ -145,7 +148,23 @@ pub fn pixels(src: &PicSource, max: u32) -> Option<Pixels> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
-        let (conv, ow, oh) = open_picture(&wic, src, max)?;
+        pixels_by(&wic, src, max)
+    }
+}
+
+/// The result needs neither the file nor the bytes any more: other programs can write and delete
+/// the file while the picture is on screen.
+fn pixels_by(wic: &windows::Win32::Graphics::Imaging::IWICImagingFactory, src: &PicSource, max: u32) -> Option<Pixels> {
+    let read;
+    let bytes = match src {
+        PicSource::Bytes(b) => b,
+        PicSource::File(p) => {
+            read = read_at_most(p, MAX_PICTURE_FILE)?;
+            &read
+        }
+    };
+    unsafe {
+        let (conv, ow, oh) = open_picture(wic, bytes, max)?;
         let (mut w, mut h) = (0u32, 0u32);
         conv.GetSize(&mut w, &mut h).ok()?;
         let mut bits = vec![0u8; w as usize * h as usize * 4];
@@ -155,25 +174,26 @@ pub fn pixels(src: &PicSource, max: u32) -> Option<Pixels> {
     }
 }
 
-/// A picture as Direct2D likes it, and its own size. The bytes in `src` must live as long as
-/// the result: they are read late.
+/// A whole file, or None when it has more than `max` bytes.
+fn read_at_most(path: &str, max: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut b = Vec::new();
+    std::fs::File::open(path).ok()?.take(max + 1).read_to_end(&mut b).ok()?;
+    (b.len() as u64 <= max).then_some(b)
+}
+
+/// A picture as Direct2D likes it, and its own size. `bytes` must live as long as the result, and
+/// as long as a Direct2D bitmap made straight from it (that one keeps it): they are read late.
 unsafe fn open_picture(
     wic: &windows::Win32::Graphics::Imaging::IWICImagingFactory,
-    src: &PicSource,
+    bytes: &[u8],
     max: u32,
 ) -> Option<(windows::Win32::Graphics::Imaging::IWICFormatConverter, u32, u32)> {
     use windows::core::Interface;
     use windows::Win32::Graphics::Imaging::*;
-    let dec = match src {
-        PicSource::Bytes(bytes) => {
-            let s = wic.CreateStream().ok()?;
-            s.InitializeFromMemory(bytes).ok()?;
-            wic.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?
-        }
-        PicSource::File(p) => wic
-            .CreateDecoderFromFilename(&HSTRING::from(p.as_str()), None, windows::Win32::Foundation::GENERIC_READ, WICDecodeMetadataCacheOnDemand)
-            .ok()?,
-    };
+    let s = wic.CreateStream().ok()?;
+    s.InitializeFromMemory(bytes).ok()?;
+    let dec = wic.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
     let frame = dec.GetFrame(0).ok()?;
     let (mut w, mut h) = (0u32, 0u32);
     frame.GetSize(&mut w, &mut h).ok()?;
@@ -655,13 +675,9 @@ impl Gfx {
     }
 
     fn decode(&self, src: PicSource, max: u32) -> Option<(ID2D1Bitmap, u32, u32)> {
-        let rt = self.rt.as_ref()?;
-        let wic = self.wic()?;
-        unsafe {
-            let (conv, w, h) = open_picture(&wic, &src, max)?;
-            let bmp = rt.CreateBitmapFromWicBitmap(&conv, None).ok()?;
-            Some((bmp, w, h))
-        }
+        // Not CreateBitmapFromWicBitmap: such a bitmap keeps the file open as long as it lives.
+        let p = pixels_by(&self.wic()?, &src, max)?;
+        Some((self.bitmap(p.w, p.h, &p.bits)?, p.size.0, p.size.1))
     }
 
     fn bitmap(&self, w: u32, h: u32, bits: &[u8]) -> Option<ID2D1Bitmap> {
@@ -1419,5 +1435,45 @@ impl Gfx {
                 rt.DrawTextLayout(Vector2 { X: x, Y: y }, l, self.brush(c, 1.0), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT)
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bitmap file of 2 by 1 dots, blue and red.
+    fn two_dots() -> Vec<u8> {
+        let mut b = b"BM".to_vec();
+        for n in [62u32, 0, 54, 40, 2, 1, 1 | 24 << 16, 0, 8, 0, 0, 0, 0] {
+            b.extend(n.to_le_bytes());
+        }
+        b.extend([255, 0, 0, 0, 0, 255, 0, 0]);
+        b
+    }
+
+    #[test]
+    fn a_picture_leaves_its_file_free() {
+        let f = std::env::temp_dir().join(format!("grace-picture-{}.bmp", std::process::id()));
+        std::fs::write(&f, two_dots()).unwrap();
+        let src = PicSource::File(f.to_string_lossy().into_owned());
+        let p = pixels(&src, 100).unwrap();
+        assert_eq!((p.size, p.w, p.h, p.bits.clone()), ((2, 1), 2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]));
+        // `p` still lives, as a picture on screen does.
+        std::fs::write(&f, b"new").unwrap();
+        assert!(pixels(&src, 100).is_none(), "not a picture any more");
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!(p.bits.len(), 8);
+        assert!(pixels(&PicSource::Bytes(two_dots()), 100).is_some());
+    }
+
+    #[test]
+    fn a_huge_file_is_not_read() {
+        let f = std::env::temp_dir().join(format!("grace-huge-{}.bmp", std::process::id()));
+        std::fs::write(&f, [0; 11]).unwrap();
+        let path = f.to_str().unwrap();
+        assert_eq!(read_at_most(path, 11).map(|b| b.len()), Some(11));
+        assert!(read_at_most(path, 10).is_none());
+        std::fs::remove_file(&f).unwrap();
     }
 }

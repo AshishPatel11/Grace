@@ -274,6 +274,7 @@ impl App {
 
         self.ui.jump.clear();
         self.ui.cards.clear();
+        self.ui.setup_links.clear();
         self.ui.thumbs.clear();
         self.ui.albums.clear();
         self.ui.code_buttons.clear();
@@ -702,6 +703,12 @@ impl App {
         if let Some(name) = self.switching_to(id) {
             // Less than a second: its old Claude ends, then the chat opens again.
             g.text(&format!("Switching to {name}…"), &g.ui_center, r, TEXT_DIM);
+            return;
+        }
+        if d.no_claude {
+            let (card, link) = crate::missing::paint_card(g, r);
+            self.ui.setup_links.push((id, link));
+            self.ui.cards.push((id, card));
             return;
         }
         let w = self.s(420.0).min(r.w - self.s(40.0));

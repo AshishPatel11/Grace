@@ -68,13 +68,13 @@ def projects():
     w = ROOT / "work"
     if (w / "ready").exists():
         return
-    for d in ("Classpulse/src", "storefront/src", "pulse-term/src", "notes", "client-a/web", "client-b/web"):
+    for d in ("Harbor/src", "storefront/src", "pulse-term/src", "notes", "client-a/web", "client-b/web"):
         (w / d).mkdir(parents=True, exist_ok=True)
     git = lambda d, *a: subprocess.run(["git", "-C", str(w / d), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
-    for d in ("Classpulse", "storefront", "pulse-term"):
+    for d in ("Harbor", "storefront", "pulse-term"):
         git(d, "init", "-q", "-b", "master")
-    git("Classpulse", "commit", "-q", "--allow-empty", "-m", "first")
-    git("Classpulse", "worktree", "add", "-q", "-b", "fix", str(w / "classpulse-fix"))
+    git("Harbor", "commit", "-q", "--allow-empty", "-m", "first")
+    git("Harbor", "worktree", "add", "-q", "-b", "fix", str(w / "harbor-fix"))
     (w / "ready").write_text("")
 
 
@@ -121,15 +121,20 @@ def settings():
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(config(stand_in("fake_claude")), encoding="utf-8")
     assert "fake_claude" in cfg.read_text(encoding="utf-8"), "the stand-in Claude is not set"
+    # A program from another folder (GT_EXE) would ask first if it should be installed.
+    (cfg.parent / "run_only.json").write_text(json.dumps([str(EXE.parent)]))
 
 
-def launch(*args):
+def launch(*args, exe=EXE, env={}, **how):
     """The only way a test may start Grace. When it finds CLAUDECODE (a test that Claude runs has
     it), it goes back to the user's own variables: then it would use the real settings and the
-    real Claude. So no CLAUDE variable goes along."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-    env.update(APPDATA=str(ROOT / "appdata"), CLAUDE_CONFIG_DIR=str(CLAUDE), USERNAME=USER)
-    return subprocess.Popen([str(EXE), "--dev", *args], env=env, cwd=str(ROOT))
+    real Claude. So no CLAUDE variable goes along. The folders that the installer uses are the
+    test's own too."""
+    all = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    all.update(APPDATA=str(ROOT / "appdata"), LOCALAPPDATA=str(ROOT / "localappdata"), CLAUDE_CONFIG_DIR=str(CLAUDE), USERNAME=USER)
+    (ROOT / "localappdata").mkdir(parents=True, exist_ok=True)
+    all.update(env)
+    return subprocess.Popen([str(exe), "--dev", *args], env=all, cwd=str(ROOT), **how)
 
 
 def start(width=1280, height=780):

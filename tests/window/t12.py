@@ -46,7 +46,7 @@ named("storefront", "Cart totals"); named("notes", "Release notes"); time.sleep(
 gt.stop(); check("closed: the same tabs", again() == before, (before, tabs()))
 
 # a chat works, and you say yes to "Close Grace anyway?"
-named("Classpulse", "Login redirect", "busy"); time.sleep(1.4); before = tabs()
+named("Harbor", "Login redirect", "busy"); time.sleep(1.4); before = tabs()
 gt.u.PostMessageW(gt.hwnd(), 0x0010, 0, 0); check("asks first", wait(lambda: gt.answer_box(True), 4)); check("it closed", gone())
 check("closed while a chat works: the same tabs", again() == before, (before, tabs()))
 

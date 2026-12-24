@@ -498,7 +498,7 @@ impl App {
         let id = self.add_pane(&prof, cwd);
         self.use_account_of(id, &h.session);
         if let Some(p) = self.panes.get_mut(&id) {
-            p.dormant = Some(Dormant { claude_session: Some(h.session.clone()), claude_name: Some(h.title.clone()), freed_mb: None, elsewhere });
+            p.dormant = Some(Dormant { claude_session: Some(h.session.clone()), claude_name: Some(h.title.clone()), elsewhere, ..Default::default() });
         }
         let tid = self.id();
         self.tabs.push(Tab::new(tid, Node::Leaf(id)));

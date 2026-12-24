@@ -26,6 +26,9 @@ Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`
 | t11 | Menus: mouse, keys, submenus, narrow windows, 150% scaling |
 | t13 | Claude's status in Grace: the limits of five accounts, the bar under a tab with more and less room, a restart, switched off |
 | t14 | The Rich input box: Send by click and Enter, many lines, narrow, 150%, in a shell |
+| t15 | The installer in `grace.exe`: the question, install, update while Grace runs, uninstall, quiet |
+| t16 | First start: no Claude Code on the PC, no git, the speech model for the mic |
+| t17 | Pictures stay free for other programs, paths to another PC, links that must not start something, planted DLLs |
 | idle | Frames at rest and time per frame (only numbers) |
 
 - **Keep the mouse off the test windows.** They open behind the others, but the real mouse still

@@ -21,7 +21,9 @@ def sel(card=-1): return next((i["label"] for i in cards()[card]["items"] if i["
 def mv(x,y): s(cmd="mouse",do="move",x=x,y=y)
 def down(x,y,b=0): s(cmd="mouse",do="down",x=x,y=y,button=b)
 def up(x,y,b=0): s(cmd="mouse",do="up",x=x,y=y,button=b)
-def press(x,y,b=0): mv(x,y); down(x,y,b); up(x,y,b)
+def press(x,y,b=0):
+    mv(x,y); down(x,y,b); up(x,y,b)
+    if b==2: wait(lambda: menu()["open"],1)  # a menu opens after Grace took all commands that wait: the next one can be quicker
 def key(vk,ctrl=False,shift=False): return s(cmd="key",vk=vk,ctrl=ctrl,shift=shift)
 def tabs(): return s(cmd="list")["tabs"]
 def tab(t): return next((x for x in tabs() if x["title"]==t),None)
@@ -41,9 +43,9 @@ def still(): wait(lambda: not menu().get("moving"))
 def inside(w,h): return all(8<=c["rect"][0] and c["rect"][0]+c["rect"][2]<=w-7 and 40<=c["rect"][1] and c["rect"][1]+c["rect"][3]<=h-7 for c in cards())
 
 setup(); fresh_start(1280,800); P=gt.ROOT/"work"
-for d,n in ((P/"storefront","Cart totals"),(P/"notes","Release notes"),(P/"Classpulse","Login redirect"),(P/"Classpulse","Webhook tests")): chat(d,n)
-s(cmd="new_tab",profile="PowerShell",cwd=str(P/"Classpulse"))
-wait(lambda: all(map(tab,("Webhook tests","Cart totals","Login redirect","Release notes"))),6); s(cmd="focus",tab=tab("Login redirect")["index"]); time.sleep(.3)
+for d,n in ((P/"storefront","Cart totals"),(P/"notes","Release notes"),(P/"Harbor","Login redirect"),(P/"Harbor","Webhook tests")): chat(d,n)
+s(cmd="new_tab",profile="PowerShell",cwd=str(P/"Harbor"))
+wait(lambda: all((tab(n) or {}).get("status")=="idle" for n in ("Webhook tests","Cart totals","Login redirect","Release notes")),6); s(cmd="focus",tab=tab("Login redirect")["index"]); time.sleep(.3)
 
 # a tab: what it is for, four buttons, a short list
 x,y=(lambda r:(r[0]+30,r[1]+r[3]/2))(tab("Webhook tests")["rect"]); press(x,y,2); m=menu()
@@ -84,7 +86,7 @@ press(*row("storefront"),2); d=[i for i in cards()[0]["items"] if i["kind"]=="do
 # the ⌄ menu, the folder menu, a file, a link
 a=menu()["arrow"]; press(a[0]+a[2]/2,a[1]+a[3]/2); still(); check("⌄: stays open after the click",menu()["open"] and names()[:3]==["Open folder","Open file","Old chats"],names()); check("⌄: settings live here now","Settings" in names() and "Reload settings" in names(),names()); shot("n6_new")
 b=item("Accounts")["at"]; mv(*b); wait(lambda:len(cards())==2); b=item("Main")["at"]; mv(b[0]-20,b[1]); mv(*b); check("⌄: three deep",wait(lambda:len(cards())==3),len(cards())); q=[c["rect"] for c in cards()]; check("⌄: the third card does not lie on the first",len(q)==3 and (q[2][0]+q[2][2]<=q[0][0]+8 or q[2][0]>=q[0][0]+q[0][2]-8),q); check("⌄: an account's colours are dots",sum(i["kind"]=="dot" for i in cards()[2]["items"])==8); shot("n7_accounts"); close()
-t=tab("Release notes")["index"]; s(cmd="focus",tab=t); time.sleep(.3); s(cmd="menu_open",menu="folder",tab=t); m=menu(); check("folder menu",m["open"] and m["head"][0]=="notes" and "Copy path" in names(),m); shot("n8_folder"); close()
+t=tab("Release notes")["index"]; s(cmd="focus",tab=t); time.sleep(.3); s(cmd="menu_open",menu="folder",tab=t); wait(lambda: menu()["open"],1); m=menu(); check("folder menu",m["open"] and m["head"][0]=="notes" and "Copy path" in names(),m); shot("n8_folder"); close()
 s(cmd="open_file",path=str(W/"src/auth/index.ts"),line=5); wait(lambda: s(cmd="file").get("kind") not in (None,"loading")); press(900,400,2); m=menu(); check("file menu",m["head"][0]=="index.ts" and names()[:4]==["Ask Claude","Find","Copy path",names()[3]],(m["head"],names())); shot("n9_file")
 press(*item("Wrap long lines")["at"]) if item("Wrap long lines") else press(*item("Do not wrap long lines")["at"]); check("file menu works",not menu()["open"]); close()
 

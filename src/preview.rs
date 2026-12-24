@@ -52,7 +52,8 @@ impl App {
         }
         if let Some(link) = links::find_at(&*t, pt, p.cwd.as_deref()) {
             if let Target::File { path, .. } = link.target {
-                if images::is_image_path(&path) {
+                // (Nobody clicked: not for a picture on another PC.)
+                if images::is_image_path(&path) && !links::on_network(&path) {
                     let name = Path::new(&path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
                     return Some(Preview { key: format!("file:{path}"), title: name, pane: id, session: String::new(), n: 0, path: Some(path) });
                 }

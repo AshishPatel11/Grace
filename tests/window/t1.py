@@ -18,11 +18,11 @@ def tab(prof,folder,name=None,status=None,waiting="",sid=None):
         return m[1]
 pids={}
 # opened in a mixed-up order on purpose
-pids["fix"]=tab("Claude","Classpulse","Fix the login redirect","busy")
+pids["fix"]=tab("Claude","Harbor","Fix the login redirect","busy")
 pids["cart"]=tab("Claude","storefront","Cart totals are wrong","idle")
-tab("PowerShell","Classpulse/src")
+tab("PowerShell","Harbor/src")
 pids["side"]=tab("Claude","pulse-term","Project sidebar for Grace","busy")
-pids["wt"]=tab("Claude","classpulse-fix","Webhook retry tests","busy","permission to run npm test")
+pids["wt"]=tab("Claude","harbor-fix","Webhook retry tests","busy","permission to run npm test")
 tab("PowerShell","storefront")
 tab("Claude","notes","Release notes draft","idle")
 (gt.ROOT/"pids.json").write_text(json.dumps(pids))

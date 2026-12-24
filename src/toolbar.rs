@@ -207,7 +207,7 @@ impl App {
         (front.round() + end, end)
     }
 
-    /// The folder button's text: the last part of the tab's folder ("Classpulse").
+    /// The folder button's text: the last part of the tab's folder ("Harbor").
     fn folder_label(&self, id: u64) -> String {
         self.pane_folder(id).map(|d| crate::folders::short_name(&d)).unwrap_or_else(|| "Folder".into())
     }

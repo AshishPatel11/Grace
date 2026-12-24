@@ -3,10 +3,13 @@
 // (Made by assets/make_icon.py.)
 1 ICON "grace.ico"
 
-// The name Task Manager and the file's Properties show.
+// RT_MANIFEST, the one Windows looks for in a program.
+1 24 "grace.manifest"
+
+// The name Task Manager and the file's Properties show. The version comes from build.rs.
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION GRACE_NUMBERS
+PRODUCTVERSION GRACE_NUMBERS
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -16,8 +19,9 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Grace"
       VALUE "ProductName", "Grace"
-      VALUE "FileVersion", "0.1.0"
-      VALUE "ProductVersion", "0.1.0"
+      VALUE "CompanyName", "Grace"
+      VALUE "FileVersion", GRACE_VERSION
+      VALUE "ProductVersion", GRACE_VERSION
       VALUE "OriginalFilename", "grace.exe"
     END
   END

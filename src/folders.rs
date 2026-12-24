@@ -38,7 +38,7 @@ pub fn remember(dir: &str) {
     }
 }
 
-/// "J:\Projects\Classpulse" -> "Classpulse"; "J:\" stays "J:\".
+/// "C:\Work\Harbor" -> "Harbor"; "C:\" stays "C:\".
 pub fn short_name(dir: &str) -> String {
     let t = dir.trim_end_matches(['\\', '/']);
     match Path::new(t).file_name() {
@@ -178,8 +178,8 @@ mod tests {
 
     #[test]
     fn short_names() {
-        assert_eq!(short_name("J:\\Projects\\Classpulse"), "Classpulse");
-        assert_eq!(short_name("J:\\Projects\\Classpulse\\"), "Classpulse");
+        assert_eq!(short_name("C:\\Work\\Harbor"), "Harbor");
+        assert_eq!(short_name("C:\\Work\\Harbor\\"), "Harbor");
         assert_eq!(short_name("J:\\"), "J:\\");
     }
 }

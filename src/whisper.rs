@@ -110,6 +110,20 @@ pub fn ready(model_name: &str) -> bool {
     cli().exists() && has(model(model_name)) && has(&VAD)
 }
 
+/// What `ensure` would download now, in MB. 0 = everything is there.
+pub fn missing_mb(model_name: &str) -> u64 {
+    missing(model(model_name)).iter().map(|a| a.size).sum::<u64>() / 1_000_000
+}
+
+fn missing(m: &'static Asset) -> Vec<&'static Asset> {
+    let mut todo: Vec<&Asset> = Vec::new();
+    if !cli().exists() {
+        todo.push(&ENGINE);
+    }
+    todo.extend([&VAD, m].into_iter().filter(|a| !has(a)));
+    todo
+}
+
 // ---------------- the download ----------------
 
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
@@ -149,6 +163,11 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
 /// Download one file to `<file>.part` with Windows' own curl, check its fingerprint,
 /// then give it its real name.
 fn fetch(a: &Asset) -> Result<(), String> {
+    if crate::dev() {
+        // Long enough for a test to see what Grace says.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        return Err("the test copy downloads nothing".into());
+    }
     let dest = dir().join(a.file);
     let part = dir().join(format!("{}.part", a.file));
     let status = Command::new(system_tool("curl.exe"))
@@ -203,15 +222,7 @@ pub fn ensure(model_name: &str, tx: Sender<AppEvent>) -> bool {
     let spawned = std::thread::Builder::new().name("whisper-setup".into()).spawn(move || {
         let result = (|| {
             std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
-            let mut todo: Vec<&Asset> = Vec::new();
-            if !cli().exists() {
-                todo.push(&ENGINE);
-            }
-            for a in [&VAD, m] {
-                if !has(a) {
-                    todo.push(a);
-                }
-            }
+            let todo = missing(m);
             let total: u64 = todo.iter().map(|a| a.size).sum();
             let mut done = 0;
             for a in todo {

@@ -61,7 +61,7 @@ fn header(t: &Target) -> (char, String, String) {
             };
             let folder = p.parent().map_or(String::new(), |d| d.to_string_lossy().into_owned());
             let ext = crate::links::ext_of(path).unwrap_or_default().to_ascii_lowercase();
-            let icon = if p.is_dir() {
+            let icon = if !crate::links::on_network(path) && p.is_dir() {
                 I_FOLDER
             } else if crate::images::is_image_path(path) || matches!(ext.as_str(), ".ico" | ".svg" | ".heic") {
                 I_PHOTO

@@ -10,6 +10,7 @@ mod changes;
 mod chat;
 mod chrome;
 mod selmem;
+mod setup;
 mod share;
 mod sharecard;
 mod compose;
@@ -19,6 +20,7 @@ mod fade;
 mod titlebar;
 mod linkmenu;
 mod menu;
+mod missing;
 mod diffview;
 mod filefind;
 mod filetext;
@@ -55,7 +57,7 @@ use std::io::Write;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, ScreenToClient, PAINTSTRUCT};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT};
@@ -614,6 +616,11 @@ fn strip_parent_session_env() {
 }
 
 fn main() {
+    // DLLs that are loaded later come from Windows only. Else a "conpty.dll" next to grace.exe, in the
+    // Downloads folder for example, would run inside Grace. (.cargo/config.toml does it for the rest.)
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
+    }
     // A crash in a release build closes the window silently. Write the reason to the log first.
     std::panic::set_hook(Box::new(|info| {
         let bt = std::backtrace::Backtrace::force_capture();
@@ -630,6 +637,10 @@ fn main() {
     if args.iter().any(|a| a == "--status") {
         return limits::run_status();
     }
+    // `grace --install` and `grace --uninstall` (setup.rs).
+    if let Some(code) = setup::command(&args) {
+        std::process::exit(code);
+    }
     strip_parent_session_env();
 
     // `grace --send '{"cmd":"list"}'` talks to the running window (for tests and scripts).
@@ -637,6 +648,12 @@ fn main() {
         let out = ipc::send(&args[2]).unwrap_or_else(|| r#"{"ok":false,"error":"Grace is not running"}"#.into());
         attach_console();
         println!("{out}");
+        return;
+    }
+
+    // Started by hand, maybe from the Downloads folder: install it? (A start with more words
+    // comes from a script or another program: that one is not kept waiting.)
+    if args[1..].iter().all(|a| a == "--dev") && !setup::at_start() {
         return;
     }
 
@@ -742,8 +759,6 @@ fn main() {
             if let Some((path, line)) = &file {
                 a.open_file(path, *line);
             }
-            // First start on this PC: download the mic's speech model in the background.
-            a.voice_startup();
         });
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

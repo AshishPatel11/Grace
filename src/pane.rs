@@ -120,6 +120,7 @@ pub struct Proxy {
     pane: u64,
     /// The program that runs (0 in the screen's own copy, which outlives the program).
     pid: u32,
+    started: std::time::Instant,
     tx: Sender<AppEvent>,
     pty: Arc<Mutex<Option<EventLoopSender>>>,
     size: Arc<Mutex<WindowSize>>,
@@ -149,7 +150,15 @@ impl EventListener for Proxy {
             Event::ResetTitle => self.send(AppEvent::Title(self.pane, None)),
             Event::Bell => self.send(AppEvent::Bell(self.pane)),
             // `Event::Exit` follows and says the same, but without telling which program.
-            Event::ChildExit(_) => self.send(AppEvent::Exited(self.pane, self.pid)),
+            Event::ChildExit(_) => {
+                self.send(AppEvent::Exited(self.pane, self.pid));
+                // It ended right after its start: the tab stays, so you can read why (App::on_exit).
+                // But this thread reads its words only once more, after this, and Windows' console
+                // may not have passed them on yet.
+                if self.started.elapsed() < std::time::Duration::from_secs(2) {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                }
+            }
             Event::ClipboardStore(_, s) => self.send(AppEvent::Clipboard(s)),
             Event::ColorRequest(i, f) => self.write(f(crate::theme::to_vrgb(crate::theme::slot(i))).into_bytes()),
             Event::TextAreaSizeRequest(f) => {
@@ -259,7 +268,7 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
         Some((t, slot)) => (t, slot),
         None => {
             let slot = Arc::new(Mutex::new(None));
-            let proxy = Proxy { pane: a.pane, pid: 0, tx: a.tx.clone(), pty: slot.clone(), size: size.clone() };
+            let proxy = Proxy { pane: a.pane, pid: 0, started: std::time::Instant::now(), tx: a.tx.clone(), pty: slot.clone(), size: size.clone() };
             let cfg = TermConfig { scrolling_history: a.scrollback, ..Default::default() };
             let term = Term::new(cfg, &Size { cols: a.cols, lines: a.lines }, proxy);
             (Arc::new(FairMutex::new(term)), slot)
@@ -290,7 +299,7 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
     env.insert("WARP_CLI_AGENT_PROTOCOL_VERSION".to_string(), String::new());
     env.insert("WARP_TERMINAL_SESSION_UUID".to_string(), String::new());
     crate::accounts::add_env(&mut env, a.account, a.agreed);
-    let opts = tty::Options {
+    let mut opts = tty::Options {
         shell: Some(tty::Shell::new(a.cmd.to_string(), Vec::new())),
         working_directory: a.cwd.filter(|d| std::path::Path::new(d).is_dir()).map(Into::into),
         drain_on_exit: true,
@@ -298,12 +307,19 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
         escape_args: false,
     };
     let hidden = crate::accounts::hide_logins(a.account);
-    let pty = tty::new(&opts, ws, a.pane);
+    let mut pty = tty::new(&opts, ws, a.pane);
+    let not_found = pty.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    if not_found && crate::config::Config::is_claude_command(a.cmd) {
+        if let Some(cmd) = crate::missing::claude_elsewhere(a.cmd) {
+            opts.shell = Some(tty::Shell::new(cmd, Vec::new()));
+            pty = tty::new(&opts, ws, a.pane);
+        }
+    }
     drop(hidden);
     let pty = pty?;
     let pid = pty.child_watcher().pid().map(|p| p.get()).unwrap_or(0);
     let job = if pid != 0 { make_job(pid) } else { None };
-    let proxy = Proxy { pane: a.pane, pid, tx: a.tx.clone(), pty: pty_slot.clone(), size: size.clone() };
+    let proxy = Proxy { pane: a.pane, pid, started: std::time::Instant::now(), tx: a.tx.clone(), pty: pty_slot.clone(), size: size.clone() };
     let ev_loop = EventLoop::new(term.clone(), proxy, pty, true, false)?;
     let tx = ev_loop.channel();
     *pty_slot.lock().unwrap() = Some(tx.clone());
@@ -325,6 +341,8 @@ pub struct Dormant {
     pub freed_mb: Option<u64>,
     /// The chat is still running in another window (process id). Resuming here would run it twice.
     pub elsewhere: Option<u32>,
+    /// Claude Code is not on this PC (missing.rs).
+    pub no_claude: bool,
 }
 
 pub struct Pane {

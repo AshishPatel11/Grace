@@ -167,6 +167,8 @@ pub struct Ui {
     pub closed_at: Option<Instant>,
     pub jump: Vec<(u64, Rect)>,
     pub cards: Vec<(u64, Rect)>,
+    /// The link to Claude Code's setup page, on the card of a tab that needs it (missing.rs).
+    pub setup_links: Vec<(u64, Rect)>,
     pub tracking: bool,
     /// The same for the parts of the window Windows treats as title bar (titlebar.rs).
     pub nc_tracking: bool,
@@ -346,6 +348,8 @@ pub struct App {
     /// The mic is listening (see voice.rs).
     pub voice: Option<crate::voice::Voice>,
     pub voice_seq: u64,
+    /// Right Alt is held, but there is no speech model on this PC yet.
+    pub voice_hint: Option<Instant>,
     /// The "offline engine, turn on online speech for better results" note was shown.
     pub voice_note_shown: bool,
     /// To the thread that reads files and watches them; None = no file is open (fileview.rs).
@@ -408,6 +412,7 @@ impl App {
             thumb_miss: HashMap::new(),
             voice: None,
             voice_seq: 0,
+            voice_hint: None,
             voice_note_shown: false,
             voice_test_wav: None,
             files: None,
@@ -479,8 +484,7 @@ impl App {
                 p.dormant = Some(Dormant {
                     claude_session: chat,
                     claude_name: sp.claude_name.clone(),
-                    freed_mb: None,
-                    elsewhere: None,
+                    ..Default::default()
                 });
                 self.panes.insert(id, p);
                 Node::Leaf(id)
@@ -635,6 +639,11 @@ impl App {
             }
             Err(e) => {
                 crate::log(&format!("could not start '{cmd}': {e}"));
+                if e.kind() == std::io::ErrorKind::NotFound && Config::is_claude_command(&cmd) {
+                    // Its chat, if it had one, stays: Enter tries again.
+                    p.dormant.get_or_insert_default().no_claude = true;
+                    return;
+                }
                 p.dormant = Some(Dormant { claude_name: Some(format!("Could not start: {cmd}")), ..Default::default() });
             }
         }
@@ -996,8 +1005,8 @@ impl App {
                 p.dormant = Some(Dormant {
                     claude_session: Some(c.session_id.clone()),
                     claude_name: Some(if name.is_empty() { "Imported chat".into() } else { name }),
-                    freed_mb: None,
                     elsewhere: Some(c.pid),
+                    ..Default::default()
                 });
             }
             let tid = self.id();
@@ -1064,7 +1073,7 @@ impl App {
                 claude_session: chat.filter(|s| procmon::transcript_exists(s)),
                 claude_name: Some(name),
                 freed_mb: Some(freed),
-                elsewhere: None,
+                ..Default::default()
             });
             p.stats = Default::default();
             p.prev_status = None;
@@ -1429,6 +1438,12 @@ impl App {
                 AppEvent::Ipc(req) => {
                     let out = self.on_ipc(&req.json);
                     let _ = req.reply.send(out.to_string());
+                    if !self.pending.is_empty() {
+                        // It opens a menu or a box, and that happens after this. The next command
+                        // is for what is open then, so it waits for the next round.
+                        crate::pane::wake();
+                        break;
+                    }
                 }
                 AppEvent::Voice(ev) => self.on_voice(ev),
                 AppEvent::File(ev) => paint |= self.on_file(ev),
@@ -1472,6 +1487,7 @@ impl App {
         }
         if p.started.elapsed() < Duration::from_secs(2) {
             // It died at once: keep the pane so the error stays readable.
+            self.show_toast("This program ended right after it started. Press Enter to try again.".into());
             return;
         }
         self.close_pane(id, false);
@@ -2007,7 +2023,10 @@ impl App {
                 let Some(ti) = self.tab_arg(j) else { return json!({"ok": false, "error": "no such tab"}) };
                 let pid = self.tabs[ti].focus;
                 let Some(p) = self.panes.get(&pid) else { return json!({"ok": false}) };
-                let Some(live) = &p.live else { return json!({"ok": true, "sleeping": true, "lines": []}) };
+                let Some(live) = &p.live else {
+                    let link = self.ui.setup_links.iter().find(|l| l.0 == pid).map(|(_, r)| [r.x, r.y, r.w, r.h]);
+                    return json!({"ok": true, "sleeping": true, "lines": [], "setup_link": link, "toast": self.toast.as_ref().map(|t| t.0.clone())});
+                };
                 let t = live.term.lock();
                 let g = t.grid();
                 let off = g.display_offset() as i32;
@@ -2338,6 +2357,15 @@ impl App {
                 }
                 _ => {}
             }
+        }
+
+        // One that ended at once (`on_exit`): Enter tries again, with the same chat if it had one.
+        if let Some(id) = self.focused_pane().filter(|p| p.exited && vk == VK_RETURN).map(|p| p.id) {
+            if let Some(p) = self.panes.get_mut(&id) {
+                p.dormant = p.resumed.take();
+            }
+            self.start_pane(id, None, true);
+            return true;
         }
 
         // A sleeping pane: Enter wakes it.
@@ -3099,7 +3127,7 @@ impl App {
             return;
         }
         if self.panes.get(&id).is_some_and(|p| p.dormant.is_some()) {
-            if button == 0 {
+            if button == 0 && !self.setup_link_click(id, x, y) {
                 self.resume(id);
             }
             return;
@@ -3677,11 +3705,13 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
     /// Ctrl+click, or "Open" in the link's menu.
     fn open_link(&mut self, t: &Target) {
         match t {
-            Target::Url(u) => win::shell_open(u),
+            Target::Url(u) if links::is_web(u) => win::shell_open(u),
+            Target::Url(_) => self.show_toast("Grace opens only web and mail links. Click this one to copy it.".into()),
             Target::File { path, line, .. } if self.opens_here(path) && self.cfg.open_files_in != "editor" => self.open_file(path, *line),
             Target::File { path, line, col } => match self.file_open_with(path, *line) {
                 links::OpenWith::Editor => win::open_in_editor(&self.cfg.editor, path, *line, *col),
                 links::OpenWith::Explorer | links::OpenWith::DefaultApp => win::shell_open(path),
+                links::OpenWith::Show => win::show_in_explorer(path),
             },
         }
     }
@@ -3711,15 +3741,22 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
             Target::Url(u) => {
                 let local = u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1");
                 let app = win::default_app("http").map(|a| format!("Open in {a}")).unwrap_or_else(|| "Open in browser".into());
-                items.push(Item::new(1, I_OPEN, app).hint("Ctrl+Click"));
+                if links::is_web(u) {
+                    items.push(Item::new(1, I_OPEN, app).hint("Ctrl+Click"));
+                }
                 items.push(Item::new(3, I_COPY, if local { "Copy address" } else { "Copy link" }));
             }
             Target::File { path, line, .. } => {
                 let has_editor = !self.cfg.editor.trim().is_empty();
-                let is_dir = std::path::Path::new(path).is_dir();
+                // The menu alone does not go to another PC: the name says what it can be.
+                let net = links::on_network(path);
+                let is_dir = if net { links::ext_of(path).is_none() } else { std::path::Path::new(path).is_dir() };
                 let app = links::ext_of(path).and_then(|e| win::default_app(&e));
                 let editor = format!("Open in {}", self.editor_name());
-                match self.file_open_with(path, *line) {
+                let how = if net { links::open_with(path, *line, is_dir, app.is_some()) } else { self.file_open_with(path, *line) };
+                let show = how == links::OpenWith::Show;
+                match how {
+                    links::OpenWith::Show => {}
                     links::OpenWith::Explorer => items.push(Item::new(1, I_FOLDER, "Open folder").hint("Ctrl+Click")),
                     links::OpenWith::Editor if has_editor => {
                         items.push(Item::new(2, I_CODE, editor).hint("Ctrl+Click"));
@@ -3736,10 +3773,16 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
                         }
                     }
                 }
+                if show {
+                    items.push(Item::new(4, I_EXPLORER, "Show in File Explorer").hint("Ctrl+Click"));
+                    items.push(Item::new(1, I_OPEN, "Run this file"));
+                }
                 self.file_link_item(path, &mut items);
                 items.push(Item::line());
                 items.push(Item::new(3, I_COPY, "Copy path"));
-                items.push(Item::new(4, I_EXPLORER, "Show in File Explorer"));
+                if !show {
+                    items.push(Item::new(4, I_EXPLORER, "Show in File Explorer"));
+                }
             }
         }
         self.open_link_menu(target, items, x, y + self.s(8.0));

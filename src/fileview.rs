@@ -839,7 +839,7 @@ impl App {
     /// Can Grace show this file itself?
     pub fn opens_here(&self, path: &str) -> bool {
         let p = path.to_string();
-        filetext::can_show(path) && ask_disk(move || Path::new(&p).is_dir()) != Some(true)
+        filetext::can_show(path) && (crate::links::on_network(path) || ask_disk(move || Path::new(&p).is_dir()) != Some(true))
     }
 
     /// "Open in Grace" in the menu of a clicked path: on top when it is what Ctrl+click does.

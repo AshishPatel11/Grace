@@ -673,8 +673,8 @@ mod tests {
 
     #[test]
     fn names() {
-        let p = Project { root: "J:\\Projects\\Classpulse".into(), ..Default::default() };
-        assert_eq!(p.base_name(), "Classpulse");
+        let p = Project { root: "C:\\Work\\Harbor".into(), ..Default::default() };
+        assert_eq!(p.base_name(), "Harbor");
         assert_eq!(Project::default().base_name(), "Other");
         assert_eq!(clean("J:/"), "J:\\");
         assert_eq!(clean("J:\\a\\"), "J:\\a");

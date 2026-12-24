@@ -344,9 +344,19 @@ pub fn default_app(assoc: &str) -> Option<String> {
     (ok && !name.trim().is_empty()).then(|| name.trim().to_string())
 }
 
+/// Does Windows itself count this kind of file (".exe") as one to be careful with?
+pub fn is_dangerous(ext: &str) -> bool {
+    unsafe { windows::Win32::UI::Shell::AssocIsDangerous(&HSTRING::from(ext)).as_bool() }
+}
+
 /// Open File Explorer at the folder of `path`, with `path` selected.
 pub fn show_in_explorer(path: &str) {
     use std::os::windows::process::CommandExt;
+    // No file has a quote in its name. In a path from a link it could end the path early, and
+    // Explorer would start what comes after it.
+    if path.contains('"') {
+        return;
+    }
     // Explorer wants the quotes around the path only, after "/select,".
     let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.trim_end_matches('\\'))).spawn();
 }

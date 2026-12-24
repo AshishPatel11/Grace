@@ -41,6 +41,8 @@ const SILENCE: Duration = Duration::from_secs(10);
 const FINISH: Duration = Duration::from_millis(2000);
 /// Right Alt let go sooner than this: a tap, not talk. Nothing is typed.
 const TAP: Duration = Duration::from_millis(300);
+/// Right Alt held this long without a speech model on the PC: that was meant for the mic.
+const HINT: Duration = Duration::from_millis(600);
 /// How long the modern engine may take to stop. Normally well under a second, but once
 /// Windows took 104 s, and the mic showed "Finishing…" all that time.
 const STOP_WAIT: Duration = Duration::from_secs(3);
@@ -684,10 +686,15 @@ impl App {
             press_win_h();
             return;
         }
-        // Whisper is downloaded on first start; until it is there, say how far it is.
-        if mode == Mode::Whisper && !crate::whisper::ready(&self.cfg.voice_model) {
-            crate::whisper::ensure(&self.cfg.voice_model, self.tx.clone());
-            let msg = crate::whisper::progress_text().unwrap_or_else(|| "Getting the speech model for the mic ready…".into());
+        // Whisper is downloaded when you use the mic for the first time; until it is there, say
+        // how far it is.
+        if self.voice_needs_model() {
+            let mb = crate::whisper::missing_mb(&self.cfg.voice_model);
+            let msg = if crate::whisper::ensure(&self.cfg.voice_model, self.tx.clone()) {
+                format!("Downloading the speech model for the mic (about {mb} MB). This happens once.")
+            } else {
+                crate::whisper::progress_text().unwrap_or_else(|| "Getting the speech model for the mic ready…".into())
+            };
             self.show_toast(msg);
             return;
         }
@@ -715,6 +722,11 @@ impl App {
         self.invalidate();
     }
 
+    /// The mic uses Whisper, and that is not on this PC (yet).
+    fn voice_needs_model(&self) -> bool {
+        Mode::parse(&self.cfg.voice_engine) == Mode::Whisper && !crate::whisper::ready(&self.cfg.voice_model)
+    }
+
     /// Right Alt went down: push to talk. Listens until Right Alt comes up.
     pub fn voice_hold_down(&mut self) {
         let busy = self.voice.as_ref().is_some_and(|v| !v.stopping);
@@ -722,6 +734,15 @@ impl App {
             return;
         }
         if !self.focused_id().and_then(|id| self.panes.get(&id)).is_some_and(|p| p.live.is_some()) {
+            return;
+        }
+        if self.voice_needs_model() {
+            // A key is easy to press by accident (and it is AltGr on many keyboards), so it never
+            // starts the download. Held a moment, it says how: see `voice_watchdog`.
+            self.voice_hint = Some(Instant::now());
+            unsafe {
+                windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(self.hwnd), TIMER_VOICE, HINT.as_millis() as u32, None);
+            }
             return;
         }
         self.toggle_voice();
@@ -733,7 +754,13 @@ impl App {
 
     /// The window's timer after a stop: if the listening thread still has not answered,
     /// free the mic anyway (the thread's late events are ignored).
+    /// The same timer for Right Alt held without a speech model: say how to get it.
     pub fn voice_watchdog(&mut self) {
+        if self.voice_hint.take().is_some_and(|t| t.elapsed() + Duration::from_millis(50) >= HINT) {
+            let mb = crate::whisper::missing_mb(&self.cfg.voice_model);
+            let msg = format!("To talk, Grace needs a speech model first (about {mb} MB, once). Click the mic button to download it.");
+            self.show_toast(crate::whisper::progress_text().unwrap_or(msg));
+        }
         let Some(v) = &self.voice else { return };
         // Whisper turns the speech into text after the stop: a long talk takes a while.
         let limit = if v.engine == Some(Engine::Whisper) { WHISPER_GIVE_UP } else { STOP_GIVE_UP };
@@ -763,6 +790,7 @@ impl App {
 
     /// Right Alt came up: stop, and type what was said (the last words still arrive).
     pub fn voice_hold_up(&mut self) {
+        self.voice_hint = None;
         let Some(v) = &mut self.voice else { return };
         let Some(t) = v.hold.take() else { return };
         if t.elapsed() < TAP {
@@ -774,6 +802,7 @@ impl App {
     /// Another key while Right Alt is held: it was a shortcut (like AltGr+E for é), not
     /// talk. Stop and type nothing.
     pub fn voice_hold_cancel(&mut self) {
+        self.voice_hint = None;
         let Some(v) = &mut self.voice else { return };
         if v.hold.take().is_some() {
             v.discard = true;
@@ -800,14 +829,6 @@ impl App {
     /// Is this pane listening right now?
     pub fn voice_on(&self, id: u64) -> Option<&Voice> {
         self.voice.as_ref().filter(|v| v.pane == id)
-    }
-
-    /// At start: download Whisper if the mic uses it and it is not there yet.
-    pub fn voice_startup(&mut self) {
-        if Mode::parse(&self.cfg.voice_engine) == Mode::Whisper && crate::whisper::ensure(&self.cfg.voice_model, self.tx.clone()) {
-            let mb = (crate::whisper::model(&self.cfg.voice_model).size + 10_000_000) / 1_000_000;
-            self.show_toast(format!("Downloading the speech model for the mic (about {mb} MB). This happens once."));
-        }
     }
 
     pub fn on_voice(&mut self, ev: VoiceEvent) {
@@ -897,7 +918,8 @@ impl App {
     /// Listening state (for the pipe, to test it).
     pub fn voice_state(&self) -> serde_json::Value {
         match &self.voice {
-            None => serde_json::json!({"ok": true, "listening": false, "mode": format!("{:?}", Mode::parse(&self.cfg.voice_engine))}),
+            None => serde_json::json!({"ok": true, "listening": false, "mode": format!("{:?}", Mode::parse(&self.cfg.voice_engine)),
+                "downloading": crate::whisper::progress_text(), "toast": self.toast.as_ref().map(|t| t.0.clone())}),
             Some(v) => serde_json::json!({
                 "ok": true, "listening": true, "pane": v.pane, "session": v.session,
                 "engine": v.engine.map(|e| format!("{e:?}")), "partial": v.partial, "stopping": v.stopping,

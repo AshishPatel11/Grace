@@ -1,0 +1,10 @@
+# For every build of Grace on Windows. A RUSTFLAGS variable would switch all of this off.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = [
+    # Microsoft's C runtime goes inside grace.exe. Else Grace does not start on a PC where
+    # nobody installed it ("VCRUNTIME140.dll was not found").
+    "-C", "target-feature=+crt-static",
+    # Windows' own DLLs come from System32 only, never from the folder grace.exe is in. The
+    # installer is started from the Downloads folder, and any web page can put a DLL there.
+    "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+]
