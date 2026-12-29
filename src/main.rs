@@ -16,6 +16,7 @@ mod sharecard;
 mod compose;
 mod composebox;
 mod config;
+mod console;
 mod fade;
 mod titlebar;
 mod linkmenu;
@@ -36,6 +37,7 @@ mod images;
 mod input;
 mod ipc;
 mod layout;
+mod lightcode;
 mod limits;
 mod links;
 mod pane;
@@ -45,6 +47,7 @@ mod procmon;
 mod projects;
 mod render;
 mod saver;
+mod script;
 mod sidebar;
 mod sleep;
 mod store;
@@ -727,6 +730,9 @@ fn main() {
 
         let scale = GetDpiForWindow(hwnd) as f32 / 96.0;
         let cfg = config::load_config();
+        if cfg.own_console {
+            console::load();
+        }
         let app = match App::new(hwnd, cfg, scale.max(1.0), icon) {
             Ok(a) => a,
             Err(e) => {

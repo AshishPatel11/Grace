@@ -10,8 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 # t19 and t22 have a clipboard of their own, and it is the same one: one after the other.
 # The long ones first. t9 last and alone: it checks that nothing is drawn at rest, and the RAM
 # number in the title bar changes while other tests start and stop programs.
-GROUPS = {"share": ["t10"], "view": ["t4"], "main": ["t1", "t2", "t3", "t1", "idle"], "accounts": ["t6"], "find": ["t5"], "menu": ["t11"], "save": ["t12"], "status": ["t13", "t14"], "setup": ["t15"], "first": ["t16"], "pictures": ["t17"], "asleep": ["t18"], "clipboard": ["t19", "t22", "t24"], "ask": ["t20"], "size": ["t21"], "update": ["t23"], "chrome": ["t7"], "bar": ["t8"], "side": ["t9"]}
+GROUPS = {"share": ["t10"], "view": ["t4"], "main": ["t1", "t2", "t3", "t1", "idle"], "accounts": ["t6"], "find": ["t5"], "menu": ["t11"], "save": ["t12"], "status": ["t13", "t14"], "setup": ["t15"], "first": ["t16"], "pictures": ["t17"], "asleep": ["t18"], "clipboard": ["t19", "t22", "t24"], "ask": ["t20"], "size": ["t21"], "update": ["t23"], "scripts": ["t25"], "chrome": ["t7"], "bar": ["t8"], "side": ["t9"]}
 only = set(sys.argv[1:])
+sys.stdout.reconfigure(errors="replace")  # a check can print Hindi, and not every console shows that
 here = os.path.dirname(os.path.abspath(__file__))
 failed, say = [], threading.Lock()
 

@@ -109,7 +109,9 @@ def config(claude):
     ROOT.mkdir(parents=True, exist_ok=True)
     editor = ROOT / "fake-editor.cmd"  # writes what it was asked to open to editor.log
     editor.write_text('@>>"%~dp0editor.log" echo %2\n', newline="\r\n")
-    return (f"editor = '{editor.as_posix()}'\nvoice_engine = \"offline\"\n"
+    # GT_CONSOLE=windows: with the console of Windows, not the one inside grace.exe (console.rs).
+    own = str(os.environ.get("GT_CONSOLE") != "windows").lower()
+    return (f"editor = '{editor.as_posix()}'\nvoice_engine = \"offline\"\nown_console = {own}\n"
             f'claude_command = "{claude.as_posix()}"\nnotify_popup = false\ndefault_profile = "Claude"\n'
             f'[[profiles]]\nname = "Claude"\ncommand = "{claude.as_posix()}"\n'
             '[[profiles]]\nname = "PowerShell"\ncommand = "powershell.exe -NoLogo -NoProfile"\n')
@@ -173,6 +175,10 @@ def settings():
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(config(stand_in("fake_claude")), encoding="utf-8")
     assert "fake_claude" in cfg.read_text(encoding="utf-8"), "the stand-in Claude is not set"
+    # The settings stay from run to run, but GT_CONSOLE counts for this one.
+    if want := os.environ.get("GT_CONSOLE"):
+        rest = [l for l in cfg.read_text(encoding="utf-8").splitlines() if not l.startswith("own_console")]
+        cfg.write_text("\n".join([f"own_console = {str(want != 'windows').lower()}", *rest]) + "\n", encoding="utf-8")
     # A program from another folder (GT_EXE) would ask first if it should be installed.
     (cfg.parent / "run_only.json").write_text(json.dumps([str(EXE.parent)]))
 

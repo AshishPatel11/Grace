@@ -76,6 +76,8 @@ the index until you open the search again. You can delete `chat_index.json` at a
 **Other places**
 
 - `%LOCALAPPDATA%\Grace\whisper`: the speech engine and its model.
+- `%LOCALAPPDATA%\Grace\console`: a part of Windows Terminal, by Microsoft, that comes inside `grace.exe`. It
+  passes the text of your programs on to Grace, on this PC only.
 - `%TEMP%\grace-pasted-….png`: a picture you pasted, only when its program copied it as PNG alone. Claude
   Code needs a file then. Grace deletes it when you paste such a picture again, a day or more later.
 - `%TEMP%\grace-voice-….wav`: what you said, while it is turned into text. Then it is deleted. If Grace

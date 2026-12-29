@@ -674,6 +674,8 @@ impl App {
             Ok((live, slot)) => {
                 let pid = live.pid;
                 p.live = Some(live);
+                // The title of the program before it. Not every console says a new one at the start.
+                p.osc_title = None;
                 p.predict.vim = vim;
                 p.slot = Some(slot);
                 p.resumed = p.dormant.take().filter(|d| d.claude_session.is_some());

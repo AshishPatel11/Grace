@@ -56,7 +56,7 @@ def reg():
 def files(): return sorted(f.name for f in HOME.iterdir()) if HOME.exists() else []
 def version(src, to, v):
     """A copy of grace.exe that says it is another version."""
-    b = bytearray(src.read_bytes()); i = b.index(b"\xbd\x04\xef\xfe\x00\x00\x01\x00")
+    b = bytearray(src.read_bytes()); i = b.rindex(b"\xbd\x04\xef\xfe\x00\x00\x01\x00")  # the last one: the files of console.rs are inside too
     b[i + 8:i + 12] = v[1].to_bytes(2, "little") + v[0].to_bytes(2, "little"); to.parent.mkdir(parents=True, exist_ok=True); to.write_bytes(b)
 def quiet(what, exe=None):
     p = gt.launch(what, "--quiet", exe=exe or DOWN, env=ENV, stdout=subprocess.PIPE); out = p.communicate(timeout=60)[0].decode()

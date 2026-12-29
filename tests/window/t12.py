@@ -104,10 +104,10 @@ i = named("notes", "Naps"); time.sleep(1.5); pid = said("Naps").stem; s(cmd="sle
 check("asleep and awake at once: Grace still knows the chat", wait(lambda: chat_in(i) == a3, 7), (pid, p2, chat_in(i)))
 
 # closed and started again at once: the new one waits for the old one to end
-before = tabs()
 for n in range(4):
+    # Without these files nothing works, so Grace does not ask. Some names come from them: look at the tabs after that.
     for f in (gt.CLAUDE / "sessions").glob("*.json"): f.unlink()
-    time.sleep(1.2); gt.u.PostMessageW(gt.hwnd(), 0x0010, 0, 0); time.sleep(.03 * n); (gt.ROOT / "pid").unlink(); p = gt.start()
+    time.sleep(1.2); before = tabs() if n == 0 else before; gt.u.PostMessageW(gt.hwnd(), 0x0010, 0, 0); time.sleep(.03 * n); (gt.ROOT / "pid").unlink(); p = gt.start()
     now = tabs()
     if p.poll() is not None or now != before: break
 check("closed and started again at once: it opens, with the same tabs", p.poll() is None and now == before, (n, p.poll(), before, now))

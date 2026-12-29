@@ -75,6 +75,8 @@ pub struct Config {
     /// Vim keys: in the Rich input box, in open files, in Claude's own line, and to read and copy
     /// from a chat (vim.rs).
     pub vim: bool,
+    /// The newer console that Grace brings along (console.rs). false = the one of Windows.
+    pub own_console: bool,
     /// Microsoft's dev tunnels tool, for sharing a dev server with a link (share.rs).
     /// "" = Grace finds it. Else the full path of devtunnel.exe.
     pub devtunnel: String,
@@ -141,6 +143,7 @@ impl Default for Config {
             voice_language: String::new(),
             voice_hold: true,
             vim: false,
+            own_console: true,
             devtunnel: String::new(),
             vim_keys: toml::Value::Table(Default::default()),
             profiles,
@@ -266,6 +269,7 @@ fn default_file_text(cfg: &Config) -> String {
          # check_updates    : look once a day if there is a newer Grace. false = never.\n\
          # vim              : true = Vim keys. The arrow next to + turns them on and off, and shows all keys.\n\
          # vim_keys         : your own ones, like half_down = \"<C-j>\". \"Change the Vim keys\" in that menu writes them.\n\
+         # own_console      : the newer console part from Microsoft that Grace brings along. false = the one of Windows.\n\
          # devtunnel        : full path of devtunnel.exe (sharing a dev server). \"\" = Grace finds it.\n\
          # profiles         : what a new tab runs. default_profile picks the one for Ctrl+Shift+T.\n\n{body}"
     )

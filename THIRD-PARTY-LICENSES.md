@@ -75,16 +75,20 @@ Many of these offer a choice of licences. The table shows the one Grace uses.
 | [windows_x86_64_msvc](https://crates.io/crates/windows_x86_64_msvc/0.52.6) | 0.52.6 | MIT |
 | [winnow](https://crates.io/crates/winnow/0.7.15) | 0.7.15 | MIT |
 | [zmij](https://crates.io/crates/zmij/1.0.23) | 1.0.23 | MIT |
+| [Microsoft's console host (conpty.dll, OpenConsole.exe)](https://github.com/microsoft/terminal) | 1.25.2612.18001 | MIT |
 
-And the Rust standard library, which is part of every Rust program (its notices as of Rust 1.92.0):
+And the Rust standard library, which is part of every Rust program (its notices as of Rust 1.99.1):
 
 | Part | Version | Licence |
 |---|---|---|
-| Rust standard library | 1.92.0 | MIT |
-| cfg-if | 1.0.1 | MIT |
+| Rust standard library | 1.99.1 | MIT |
+| cfg-if | 1.0.4 | MIT |
+| hashbrown | 0.12.3 | MIT |
 | hashbrown | 0.15.5 | MIT |
-| rustc-demangle | 0.1.26 | MIT |
-| windows-targets | 0.52.6 | MIT |
+| hashbrown | 0.16.1 | MIT |
+| hashbrown | 0.17.1 | MIT |
+| rustc-demangle | 0.1.28 | MIT |
+| windows-link | 0.2.1 | MIT |
 | Unicode data in the standard library | | Unicode-3.0 |
 
 Microsoft's C runtime is inside `grace.exe` too (`crt-static` in `.cargo/config.toml`). It comes with the
@@ -175,11 +179,15 @@ These parts use this text:
 - windows_x86_64_msvc 0.52.6: Copyright (c) Microsoft Corporation.
 - winnow 0.7.15
 - zmij 1.0.23
-- Rust standard library 1.92.0: Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)
-- cfg-if 1.0.1: Copyright (c) 2014 Alex Crichton
+- Microsoft's console host (conpty.dll, OpenConsole.exe) 1.25.2612.18001: Copyright (c) Microsoft Corporation. All rights reserved.
+- Rust standard library 1.99.1: Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)
+- cfg-if 1.0.4: Copyright (c) 2014 Alex Crichton
+- hashbrown 0.12.3: Copyright (c) 2016 Amanieu d'Antras
 - hashbrown 0.15.5: Copyright (c) 2016 Amanieu d'Antras
-- rustc-demangle 0.1.26: Copyright (c) 2014 Alex Crichton
-- windows-targets 0.52.6: Copyright (c) Microsoft Corporation.
+- hashbrown 0.16.1: Copyright (c) 2016 Amanieu d'Antras
+- hashbrown 0.17.1: Copyright (c) 2016 Amanieu d'Antras
+- rustc-demangle 0.1.28: Copyright (c) 2014 Alex Crichton
+- windows-link 0.2.1: Copyright (c) Microsoft Corporation.
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy

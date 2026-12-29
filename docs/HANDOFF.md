@@ -29,6 +29,8 @@ Microsoft Store as "Grace Terminal".
 | Git page (`src/git*.rs`), look in `docs/graph-options/H2-buttons.png` | Done, t24. Not tried yet: a real sign-in to a server, and "Let Claude write it" with the real Claude |
 | "Update ready" in the sidebar (`src/update.rs`), option B in `docs/update-options/all-options.png` | Done, t23. The real Store part can only be tried with a newer version in the Store |
 | Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` (`src/sleep.rs`) | Done, window tests. How it came out: `docs/sleep-options/built/` |
+| QR code on the sharing card in the website's look (`src/lightcode.rs`) | Done, t10. A real phone has to scan it once: the corner marks are rings, and OpenCV finds only square ones |
+| Hindi and other scripts whose letters join (`src/script.rs`), Microsoft's newer console inside `grace.exe` (`src/console.rs`, `vendor/conpty`) | Done, t25. Also looked at with the real Claude and a stand-in server |
 | Website | Online |
 
 ## Start on the other PC
@@ -42,7 +44,7 @@ Microsoft Store as "Grace Terminal".
    cargo test -j 4
    ```
 
-   All 248 unit tests must pass. The window tests: `python tests/window/run_all.py`.
+   All 254 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.
@@ -58,10 +60,11 @@ Accounts and chats do not come along. The user adds the accounts there and signs
    in), and the fade when a chat wakes.
 3. **A picture for the README:** `docs/images/grace.png`, with example names only.
 4. **Windows 10:** one person tried it and it worked. The Store package allows it from version 2004. Not sure yet:
-   scrolling with the mouse wheel in Claude's full-screen view, because the console of Windows 10 may not pass on
-   that the program wants the mouse. If it fails there, ship Microsoft's newer `conpty.dll` with Grace.
+   scrolling with the mouse wheel in Claude's full-screen view. The console of Windows 10 may not pass on that the
+   program wants the mouse. Since Grace brings Microsoft's newer console along, that should work. Try it there.
    **Try it on a clean PC, too:** a Windows user without Claude Code, a real download of the speech model.
-5. **The next release** ([how](DEVELOPING.md#a-release)). Only when the user says so. Later: apply to SignPath
+5. **t24 stops at the conflict** (line 112) on one of the two PCs, with both consoles. Not looked into yet.
+6. **The next release** ([how](DEVELOPING.md#a-release)). Only when the user says so. Later: apply to SignPath
    Foundation, which signs open-source programs for free. Until then Windows warns about the file.
 
 ## Promises to the user

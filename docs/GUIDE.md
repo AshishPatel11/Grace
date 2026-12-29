@@ -479,6 +479,7 @@ reason into its log.
 | `voice_model` | `base.en` | `small.en` (488 MB) is better with accents and noise, but slower. It is downloaded when you click the mic |
 | `voice_language` | empty | The language for Windows' online engine, like `en-IN` or `de-DE`. Empty: Windows' speech language |
 | `voice_hold` | `true` | Hold Right Alt to talk |
+| `own_console` | `true` | Uses the newer console part from Microsoft that Grace brings along. `false`: the one of your Windows, which loses letters of Hindi and other scripts. Counts after a restart |
 | `devtunnel` | empty | Full path of `devtunnel.exe`. Empty: Grace looks for it |
 
 **Other speech engines** for `voice_engine`:
@@ -583,6 +584,8 @@ There are more commands, for the tests. They are in [DEVELOPING.md](DEVELOPING.m
   [Microsoft's Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
   (x64). The speech engine needs it. Many PCs have it already.
 - **Symbols look wrong**: set `fast_symbols = false`.
+- **A program looks wrong in Grace, but not in Windows Terminal**: try `own_console = false`, restart Grace, and
+  please report it.
 - **The settings seem to be ignored**: the file has a mistake. The reason is in the log.
 - **Report a problem** in the [issues](../../../issues). A security problem: see
   [SECURITY.md](../SECURITY.md).

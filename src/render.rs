@@ -23,6 +23,17 @@ pub struct Seg {
     color: Rgb,
     /// Set for symbol/emoji pieces: drawn from a cached picture instead.
     special: Option<(Vec<u16>, usize, bool, bool)>,
+    /// Set for a word whose letters join (script.rs).
+    word: Option<Word>,
+}
+
+struct Word {
+    /// See `Gfx::word`.
+    squeeze: f32,
+    /// Its cells, and the lines under and through them.
+    places: usize,
+    ul: bool,
+    strike: bool,
 }
 
 #[derive(Default)]
@@ -634,6 +645,14 @@ impl App {
             });
             let hidden = deco.as_ref().is_some_and(|d| d.hide[row]);
             for s in rc.segs.iter().filter(|_| !hidden) {
+                if let Some(w) = &s.word {
+                    let x = ox + s.col as f32 * cw;
+                    g.draw_word(&(s.layout.clone(), w.squeeze), x, y, s.color);
+                    for at in [w.ul.then_some(g.underline_y), w.strike.then_some(g.baseline * 0.68)].into_iter().flatten() {
+                        g.fill(Rect::new(x, (y + at).round(), w.places as f32 * cw, g.line_th.max(1.0)), s.color);
+                    }
+                    continue;
+                }
                 match s.special.as_ref().filter(|_| fast) {
                     Some((t, f, u, k)) => g.draw_special(t, *f, *u, *k, ox + s.col as f32 * cw, y, s.color),
                     None => g.draw_layout(&s.layout, ox + s.col as f32 * cw, y, s.color),
@@ -684,10 +703,9 @@ impl App {
             let wide = if cell.flags.contains(Flags::WIDE_CHAR) { 2.0 } else { 1.0 };
             let (x, y) = (ox + col as f32 * cw, oy + row as f32 * ch);
             if self.focused {
-                g.fill(Rect::new(x, y, cw * wide, ch), ACCENT);
-                if let Some(l) = g.make_layout(&wstr(&cell.c.to_string()), 0, false, false).filter(|_| cell.c != ' ') {
-                    g.draw_layout(&l, x, y, BG);
-                }
+                let block = Rect::new(x, y, cw * wide, ch);
+                g.fill(block, ACCENT);
+                letter_under(g, &snap.rows[row].2, col, (ox, y), block, BG);
             } else {
                 g.outline(Rect::new(x, y, cw * wide, ch), 0.0, ACCENT.mix(BG, 0.4), 1.0);
             }
@@ -718,10 +736,9 @@ impl App {
                     let c = if guessed.is_some() { ' ' } else { snap.cursor_char };
                     if c != ' ' && !is_box(c) {
                         // The letter under the block turns from its own colour to the background.
-                        let fg = snap.rows.get(crow as usize).and_then(|(_, _, cells)| cells.get(cursor.point.column.0)).map_or(FG, |c| c.fg);
-                        let s = wstr(&c.to_string());
-                        if let Some(l) = g.make_layout(&s, 0, false, false) {
-                            g.draw_layout(&l, x, y, fg.mix(BG, a));
+                        let col = cursor.point.column.0;
+                        if let Some((_, _, cells)) = snap.rows.get(crow as usize).filter(|r| col < r.2.len()) {
+                            letter_under(g, cells, col, (ox, y), cr, cells[col].fg.mix(BG, a));
                         }
                     }
                 }
@@ -1051,6 +1068,43 @@ impl Gfx {
     }
 }
 
+/// Where the word that starts at `from` ends: all its letters join and look the same.
+fn word_end(cells: &[VCell], from: usize) -> usize {
+    let look = |c: &VCell| (c.fg, c.flags & (Flags::BOLD | Flags::ITALIC | Flags::ALL_UNDERLINES | Flags::STRIKEOUT));
+    let more = cells[from..].iter().take_while(|c| crate::script::joins(c.c) && look(c) == look(&cells[from])).count();
+    from + more.max(1)
+}
+
+/// The word in these cells, ready to draw.
+fn word(g: &Gfx, cells: &[VCell], from: usize, end: usize) -> Option<(IDWriteTextLayout, f32)> {
+    let text: String = cells[from..end].iter().flat_map(|c| std::iter::once(c.c).chain(c.zw.iter().flat_map(|z| z.iter().copied()))).collect();
+    let fl = cells[from].flags;
+    let fmt = (fl.contains(Flags::BOLD) as usize) | ((fl.contains(Flags::ITALIC) as usize) << 1);
+    let units: Vec<u16> = text.encode_utf16().collect();
+    g.word(&units, fmt, end - from, cells.get(end).is_none_or(|c| c.c == ' '))
+}
+
+/// The letter under a block cursor, in the colour `c`. `at`: the left end of the row.
+fn letter_under(g: &Gfx, cells: &[VCell], col: usize, at: (f32, f32), block: Rect, c: Rgb) {
+    let cell = &cells[col];
+    if !crate::script::joins(cell.c) {
+        if let Some(l) = g.make_layout(&wstr(&cell.c.to_string()), 0, false, false).filter(|_| cell.c != ' ') {
+            g.draw_layout(&l, block.x, at.1, c);
+        }
+        return;
+    }
+    // A part of a word: the word again, seen only through the block.
+    let mut from = 0;
+    while word_end(cells, from) <= col {
+        from = word_end(cells, from);
+    }
+    if let Some(w) = word(g, cells, from, word_end(cells, from)) {
+        g.clip(block);
+        g.draw_word(&w, at.0 + from as f32 * g.cell_w, at.1, c);
+        g.unclip();
+    }
+}
+
 /// Split a row into runs we can shape once and draw many times.
 fn build_row(g: &Gfx, cells: &[VCell]) -> RowCache {
     let mut out = RowCache::default();
@@ -1076,18 +1130,30 @@ fn build_row(g: &Gfx, cells: &[VCell]) -> RowCache {
             if end > 0 {
                 if let Some(layout) = g.make_layout(&buf[..end], st.fmt, st.ul, st.strike) {
                     let special = (!st.main_font).then(|| (buf[..end].to_vec(), st.fmt, st.ul, st.strike));
-                    out.segs.push(Seg { col: start, layout, color: st.fg, special });
+                    out.segs.push(Seg { col: start, layout, color: st.fg, special, word: None });
                 }
             }
         }
         buf.clear();
     };
+    // The first cell behind the word that was put in last.
+    let mut behind = 0;
     for (col, cell) in cells.iter().enumerate() {
-        if cell.flags.contains(Flags::WIDE_CHAR_SPACER) || cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+        if col < behind || cell.flags.contains(Flags::WIDE_CHAR_SPACER) || cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
             continue;
         }
         let fg = cell.fg;
         let c = cell.c;
+        if crate::script::joins(c) {
+            flush(&mut buf, start, cur.take(), &mut out);
+            let end = word_end(cells, col);
+            if let Some((layout, squeeze)) = word(g, cells, col, end) {
+                let (ul, strike) = (cell.flags.intersects(Flags::ALL_UNDERLINES), cell.flags.contains(Flags::STRIKEOUT));
+                out.segs.push(Seg { col, layout, color: fg, special: None, word: Some(Word { squeeze, places: end - col, ul, strike }) });
+            }
+            behind = end;
+            continue;
+        }
         if is_box(c) {
             flush(&mut buf, start, cur.take(), &mut out);
             out.boxes.push((col, c, fg));

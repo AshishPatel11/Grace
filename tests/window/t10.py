@@ -40,7 +40,8 @@ k=ctypes.windll.kernel32; k.OpenProcess.restype=wintypes.HANDLE
 def alive(pid):
     h=k.OpenProcess(0x1000,False,pid)
     if not h: return False
-    c=wintypes.DWORD(); k.GetExitCodeProcess(wintypes.HANDLE(h),ctypes.byref(c)); k.CloseHandle(wintypes.HANDLE(h)); return c.value==259
+    # Windows gives the number of a program that ended to a new one: the name must be right too.
+    c=wintypes.DWORD(); n=wintypes.DWORD(600); exe=ctypes.create_unicode_buffer(600); k.GetExitCodeProcess(wintypes.HANDLE(h),ctypes.byref(c)); k.QueryFullProcessImageNameW(wintypes.HANDLE(h),0,exe,ctypes.byref(n)); k.CloseHandle(wintypes.HANDLE(h)); return c.value==259 and exe.value.lower().endswith("devtunnel.exe")
 def log(): return [(int(l.split(" ",1)[0]),l.split(" ",1)[1]) for l in (D/"log").read_text().splitlines()] if (D/"log").exists() else []
 def runs(what): return [p for p,a in log() if a.startswith(what) and alive(p)]
 S=lambda **k:s(cmd="share",**k)
@@ -93,7 +94,13 @@ u=sh()["text"]; first=runs("host"); check("private is the start",not sh()["publi
 check("the link",u.startswith("https://") and u.endswith(f"-{P}.inc1.devtunnels.ms"),u); check("the card's buttons",set(card()["buttons"])=={"Copy","Only me","Anyone with the link","Open link","Stop sharing"},card()); shot=pic("c1_private")
 check("QR code holds the link",card()["qr"]==u,card())
 def decode(f,u):
-    import cv2; im=cv2.imread(str(f)); x,y,w,h=map(int,card()["rect"]); return cv2.QRCodeDetector().detectAndDecode(im[y:y+h,x:x+w])[0]==u
+    # The dots are light on a dark plate. OpenCV only knows dark on light, so it gets the negative. And it finds only
+    # square corner marks: they are painted over the rings here. Phones do both by themselves (try one after a change).
+    # The name of a server is in capitals in the code: that is the same address.
+    import cv2; im=255-cv2.imread(str(f)); x,y,m,n=map(int,card()["qr_at"])
+    for a,b in ((0,0),(n-7,0),(0,n-7)):
+        for i,j,c in ((-1,9,235),(0,7,0),(1,5,235),(2,3,0)): cv2.rectangle(im,(x+(a+i)*m,y+(b+i)*m),(x+(a+i+j)*m-1,y+(b+i+j)*m-1),(c,c,c),-1)
+    return cv2.QRCodeDetector().detectAndDecode(im[y-3*m:y+(n+3)*m,x-3*m:x+(n+3)*m])[0].lower()==u
 try: import cv2; seen=decode(shot,u)
 except ImportError: seen=None; print("no OpenCV: the picture of the QR code was not read")
 if seen is not None: check("a reader reads the QR code from the picture",seen)

@@ -10,7 +10,8 @@ python tests/window/run_all.py          # all
 python tests/window/run_all.py t5 t8    # some
 ```
 
-Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`.
+Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`. `GT_CONSOLE=windows` runs them
+with the console of Windows, not the one inside `grace.exe`.
 
 | Script | What |
 |---|---|
@@ -34,6 +35,7 @@ Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`
 | t20 | Grace's own question box: every way to answer, and that nothing under it reacts |
 | t21 | Maximize, restore and snap: the picture has the size of the window each time |
 | t22 | Vim keys in a shell, in a program that fills the screen (`fake_tui.rs` scrolls like Claude), in files and in Rich input, and the list where you change them. On the same clipboard of its own as t19, so they run one after the other |
+| t25 | Hindi, Thai and others: no letter gets lost, the table border stays in its column. The console part inside `grace.exe`: unpacked, changed by somebody, switched off, no place for it |
 | idle | Frames at rest and time per frame (only numbers) |
 | t23 | The row "Update ready", its card, the dot, GitHub's answer and a played Store. Nothing asks the internet |
 | t24 | The Git page: several repos, the graph, commit, push, pull, branches, a conflict, its place, a restart. Small repos of its own; the server is a folder |

@@ -31,6 +31,9 @@ Visual C++ build tools and is not open source. See Microsoft's
 [redistribution page](https://learn.microsoft.com/visualstudio/releases/2022/redistribution).
 """
 
+# Not a crate: two finished files (vendor/conpty/README.md).
+CONSOLE = "Microsoft's console host (conpty.dll, OpenConsole.exe)"
+
 NOT_INSIDE = """\
 ## Not inside Grace
 
@@ -151,6 +154,8 @@ def make():
         entries.append((p["name"], p["version"], licence, licence_text(p, licence)))
         notices += [(p["name"], n) for n in extra_notices(p)]
     library, unicode_text = rust_library()
+    version = re.search(r'VERSION: &str = "([\d.]+)"', (ROOT / "src" / "console.rs").read_text(encoding="utf-8"))[1]
+    console = [(CONSOLE, version, "MIT", (ROOT / "vendor" / "conpty" / "LICENSE").read_text(encoding="utf-8"))]
 
     out = [
         "# Licences of other people's work",
@@ -167,6 +172,7 @@ def make():
         "|---|---|---|",
     ]
     out += [f"| [{n}](https://crates.io/crates/{n}/{v}) | {v} | {l} |" for n, v, l, _ in entries]
+    out += [f"| [{n}](https://github.com/microsoft/terminal) | {v} | {l} |" for n, v, l, _ in console]
     out += ["", f"And the Rust standard library, which is part of every Rust program (its notices as of Rust {library[0][1]}):", ""]
     out += ["| Part | Version | Licence |", "|---|---|---|"]
     out += [f"| {n} | {v} | {l} |" for n, v, l, _ in library]
@@ -174,7 +180,7 @@ def make():
 
     # The same text is shown once, with the names of all parts that use it.
     mit, texts = {}, {}
-    for name, version, licence, text in entries + library:
+    for name, version, licence, text in entries + console + library:
         if licence == "MIT":
             who, body = split_mit(text)
             mit.setdefault(words(body), (body, []))[1].append((f"{name} {version}", who))

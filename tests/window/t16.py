@@ -45,7 +45,8 @@ try:
     m = s(cmd="new_tab", profile="PowerShell")["index"]; time.sleep(2); s(cmd="send", tab=m, text="(Get-Command claude).Source\r"); check("a new shell finds claude", wait(lambda: r".local\bin\claude.exe" in "".join(dump(m)["lines"]), 10), text(m)); gt.stop()
 
     # npm: a claude.cmd in PATH, no .exe
-    shutil.rmtree(USER / ".local"); (NPM / "claude.cmd").write_text(f'@"{FAKE}" %*\n', newline="\r\n")
+    # Its program ends a moment after the window: until then Windows does not let it go.
+    wait(lambda: shutil.rmtree(USER / ".local", ignore_errors=True) or not (USER / ".local").exists()); (NPM / "claude.cmd").write_text(f'@"{FAKE}" %*\n', newline="\r\n")
     first_start(NPM); check("npm's claude.cmd starts", runs(), text()); check("the tab knows that it is Claude", wait(lambda: s(cmd="thumbs")["tools"])); gt.stop()
 
     # Claude ends at once with an error: it stays readable, and Enter tries again

@@ -31,7 +31,7 @@ impl Rgb {
         let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
         Rgb(m(self.0, o.0), m(self.1, o.1), m(self.2, o.2))
     }
-    fn f(self, a: f32) -> D2D1_COLOR_F {
+    pub fn f(self, a: f32) -> D2D1_COLOR_F {
         D2D1_COLOR_F { r: self.0 as f32 / 255.0, g: self.1 as f32 / 255.0, b: self.2 as f32 / 255.0, a }
     }
     /// 0x00BBGGRR for DWM.
@@ -59,8 +59,8 @@ pub struct Gfx {
     noise: RefCell<Option<ID2D1BitmapBrush>>,
     /// Shapes made once per size (kind, size in quarter pixels), around the point 0,0.
     shapes: RefCell<HashMap<(u8, u32), ID2D1PathGeometry>>,
-    /// The last shape of `boxes`, and its key.
-    code: RefCell<Option<(String, ID2D1PathGeometry)>>,
+    /// The last picture of `sheet`, and its key.
+    sheet: RefCell<Option<(String, ID2D1Bitmap)>>,
     /// Round ends for the lines of small icons.
     round_ends: Option<ID2D1StrokeStyle>,
     /// What `shift` set.
@@ -258,7 +258,7 @@ impl Gfx {
                 tiles: Default::default(),
                 noise: Default::default(),
                 shapes: Default::default(),
-                code: Default::default(),
+                sheet: Default::default(),
                 round_ends,
                 shifted: Cell::new(0.0),
                 solid: Cell::new(1.0),
@@ -535,6 +535,7 @@ impl Gfx {
         self.grads.borrow_mut().clear();
         self.glows.borrow_mut().clear();
         self.tiles.borrow_mut().clear();
+        *self.sheet.borrow_mut() = None;
         *self.noise.borrow_mut() = None;
     }
 
@@ -1209,36 +1210,31 @@ impl Gfx {
         unsafe { rt.PushLayer(&p, None) };
     }
 
-    /// Many sharp boxes in one colour (a QR code), with their 0,0 at `at`. They are made into
-    /// one shape the first time a `key` is drawn; only the last shape is kept.
-    pub fn boxes(&self, key: &str, at: (f32, f32), c: Rgb, make: impl FnOnce() -> Vec<Rect>) {
-        use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED};
+    /// A picture that is drawn only once, at `at` (whole pixels), `w` x `h` big: `draw` gets an
+    /// empty sheet the first time a `key` is asked for. Only the last sheet is kept.
+    pub fn sheet(&self, key: &str, at: (f32, f32), w: f32, h: f32, draw: impl FnOnce(&ID2D1RenderTarget) -> Result<()>) {
+        use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D_SIZE_F};
         let Some(rt) = &self.rt else { return };
-        let mut kept = self.code.borrow_mut();
+        let mut kept = self.sheet.borrow_mut();
         if kept.as_ref().is_none_or(|(k, _)| k != key) {
             let made = unsafe {
-                self.d2d.CreatePathGeometry().and_then(|geo| {
-                    let sink = geo.Open()?;
-                    for r in make() {
-                        sink.BeginFigure(Vector2 { X: r.x, Y: r.y }, D2D1_FIGURE_BEGIN_FILLED);
-                        for (x, y) in [(r.right(), r.y), (r.right(), r.bottom()), (r.x, r.bottom())] {
-                            sink.AddLine(Vector2 { X: x, Y: y });
-                        }
-                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                    }
-                    sink.Close()?;
-                    Ok(geo)
+                let (size, pixels) = (D2D_SIZE_F { width: w, height: h }, D2D_SIZE_U { width: w as u32, height: h as u32 });
+                let format = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED };
+                rt.CreateCompatibleRenderTarget(Some(&size), Some(&pixels), Some(&format), D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE).and_then(|c| {
+                    c.BeginDraw();
+                    c.Clear(Some(&Rgb::hex(0).f(0.0)));
+                    let drawn = draw(&c);
+                    c.EndDraw(None, None)?;
+                    drawn?;
+                    c.GetBitmap()
                 })
             };
-            let Ok(geo) = made else { return };
-            *kept = Some((key.to_string(), geo));
+            let Ok(pic) = made else { return };
+            *kept = Some((key.to_string(), pic));
         }
-        let Some((_, geo)) = kept.as_ref() else { return };
-        unsafe {
-            rt.SetTransform(&windows_numerics::Matrix3x2::translation(self.shifted.get() + at.0, at.1));
-            rt.FillGeometry(geo, self.brush(c, 1.0), None);
-            rt.SetTransform(&windows_numerics::Matrix3x2::translation(self.shifted.get(), 0.0));
-        }
+        let Some((_, pic)) = kept.as_ref() else { return };
+        let r = Rect::new(at.0, at.1, w, h);
+        unsafe { rt.DrawBitmap(pic, Some(&d2r(r)), self.solid.get(), D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None) };
     }
 
     /// What is drawn until `end_fade` gets fainter towards the top and the bottom of `r`,
@@ -1487,6 +1483,9 @@ impl Gfx {
         unsafe {
             let l = self.dw.CreateTextLayout(s, &self.fmts[fmt], 100_000.0, self.cell_h).ok()?;
             let range = DWRITE_TEXT_RANGE { startPosition: 0, length: s.len() as u32 };
+            if s.first().and_then(|c| char::from_u32(*c as u32)).is_some_and(crate::script::joins) {
+                let _ = l.SetFontSize(self.font_pt * 96.0 / 72.0 * self.scale * crate::script::SIZE, range);
+            }
             if underline {
                 let _ = l.SetUnderline(true, range);
             }
@@ -1494,6 +1493,26 @@ impl Gfx {
                 let _ = l.SetStrikethrough(true, range);
             }
             Some(l)
+        }
+    }
+
+    /// A word whose letters join (script.rs), for `places` cells, and how much it is pressed together.
+    pub fn word(&self, s: &[u16], fmt: usize, places: usize, free: bool) -> Option<(IDWriteTextLayout, f32)> {
+        let l = self.make_layout(s, fmt, false, false)?;
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe { l.GetMetrics(&mut m) }.ok()?;
+        Some((l, crate::script::squeeze(m.width, places, self.cell_w, free)))
+    }
+
+    pub fn draw_word(&self, (l, k): &(IDWriteTextLayout, f32), x: f32, y: f32, c: Rgb) {
+        let Some(rt) = &self.rt else { return };
+        let place = |k: f32| windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: 1.0, M31: self.shifted.get() + x * (1.0 - k), M32: 0.0 };
+        if *k < 1.0 {
+            unsafe { rt.SetTransform(&place(*k)) };
+        }
+        self.draw_layout(l, x, y, c);
+        if *k < 1.0 {
+            unsafe { rt.SetTransform(&place(1.0)) };
         }
     }
 

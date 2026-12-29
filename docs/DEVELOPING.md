@@ -36,7 +36,9 @@ cargo test
 ## How it works
 
 - **The terminal** is `alacritty_terminal`. It reads the codes that programs send and keeps the grid of
-  letters. Windows' ConPTY runs the program behind it.
+  letters. Microsoft's ConPTY runs the program behind it: a newer one than Windows has, carried inside
+  `grace.exe` (`console.rs`, `vendor/conpty`).
+- **Hindi, Thai and other scripts whose letters join** are drawn word by word (`script.rs`).
 - **Drawing** is Direct2D and DirectWrite, on the window's own thread, only when something changed. Each row
   keeps its shaped text and is shaped again only when it changes. Lines and boxes are drawn by hand, so
   that they join between rows.
@@ -54,8 +56,8 @@ cargo test
 | Files in `src` | What |
 |---|---|
 | `main.rs`, `app.rs` | Start and window. Tabs, panes, keys, mouse, saved tabs, the commands of the pipe |
-| `pane.rs`, `layout.rs`, `input.rs` | One terminal and its program. Split panes. Special keys |
-| `render.rs`, `gfx.rs`, `theme.rs` | Painting the window. Drawing helpers (`glow`, `lit_edge`, `app_icon`). Colours |
+| `pane.rs`, `console.rs`, `layout.rs`, `input.rs` | One terminal and its program. Microsoft's console part. Split panes. Special keys |
+| `render.rs`, `gfx.rs`, `script.rs`, `theme.rs` | Painting the window. Scripts whose letters join. Drawing helpers (`glow`, `lit_edge`, `app_icon`). Colours |
 | `titlebar.rs`, `sidebar.rs`, `toolbar.rs` | Tabs in the title bar, the projects on the left, the bar under a tab |
 | `projects.rs` | Which project a tab belongs to. Names, order, colours (`SKINS`) |
 | `menu.rs`, `linkmenu.rs` | Every menu. The code that knows the actions gives plain lines, this makes the card |
@@ -68,7 +70,7 @@ cargo test
 | `git.rs`, `gitview.rs`, `gitplace.rs` | The Git page: running git and the lines of the graph, the page, and where it stands |
 | `finder.rs`, `folders.rs` | Search over old chats. Claude in another folder |
 | `accounts.rs`, `chrome.rs`, `limits.rs` | Accounts and moving a chat, Chrome profiles, limits and model |
-| `share.rs`, `sharecard.rs` | Sharing a dev server, and its card |
+| `share.rs`, `sharecard.rs`, `lightcode.rs` | Sharing a dev server, its card, the QR code on it |
 | `update.rs` | Looks for a newer Grace: the row in the sidebar and its card |
 | `setup.rs`, `missing.rs` | The installer inside `grace.exe`. What a tab shows when Claude Code or git is not there |
 | `sleep.rs` | The page of a sleeping tab, and what you asked last in its chat |
@@ -180,4 +182,6 @@ A Store version cannot begin with 0, so the first number is one higher there: 0.
   over the test window is the likely cause. Keep an eye on the numbers of the `idle` test.
 - Once, an early build ended without a reason while 20,000 lines were printed and the PC's memory was 98%
   full. Three more tries did not show it again. A crash now writes its reason into the log.
+- Bengali, Tamil and Malayalam: Claude gives a few vowel signs (like "া") a column, the terminal library does
+  not. All letters are there, but such a word can look a little narrow, with a wide gap behind it.
 - `"sleep"` is in the pipe commands twice (`app.rs`). Both do the same. The second one is never reached.

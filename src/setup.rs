@@ -404,6 +404,8 @@ fn uninstall(p: &Place, settings: bool) -> Res<()> {
     let _ = std::fs::remove_dir(&p.dir);
     let _ = std::fs::remove_file(&p.shortcut);
     let _ = std::fs::remove_dir_all(&p.speech);
+    // The newer console (console.rs) lies beside it.
+    let _ = std::fs::remove_dir_all(p.speech.with_file_name("console"));
     let _ = p.speech.parent().map(std::fs::remove_dir);
     if settings {
         delete_settings(&p.settings);

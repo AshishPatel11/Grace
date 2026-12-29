@@ -2141,6 +2141,8 @@ fn draw_text(g: &Gfx, d: &mut Doc, geo: &mut Geo, body: Rect, shift: Shift, sear
 enum Part<'a> {
     /// Letters of one colour, drawn in one go.
     Run(&'a [u16]),
+    /// A word whose letters join (script.rs): its columns, and whether the one behind it is empty.
+    Word(&'a [u16], usize, bool),
     /// An odd letter, alone in its own cell.
     One(char),
     /// A control sign: a small dot.
@@ -2157,6 +2159,9 @@ enum Part<'a> {
 fn parts(line: &str, row: &Row, pieces: &[Piece], picked: (usize, usize), easy: &dyn Fn(char) -> bool, put: &mut dyn FnMut(usize, (Rgb, usize), Part)) {
     let mut run: Vec<u16> = Vec::new();
     let (mut run_col, mut run_ink) = (0, (FG, 0));
+    // A word whose letters join (script.rs), and how many columns it has.
+    let mut word: Vec<u16> = Vec::new();
+    let (mut word_col, mut word_ink, mut word_w) = (0, (FG, 0), 0);
     let mut k = 0;
     let mut two = [0u16; 2];
     for c in row.cells(line) {
@@ -2164,14 +2169,32 @@ fn parts(line: &str, row: &Row, pieces: &[Piece], picked: (usize, usize), easy: 
         while k < pieces.len() && pieces[k].1 as usize <= c.byte {
             k += 1;
         }
+        let on = (picked.0..picked.1).contains(&c.byte);
+        let ink = pieces.get(k).filter(|p| p.0 as usize <= c.byte).map_or((FG, 0), |p| ink(p.2, on));
+        if !word.is_empty() {
+            if c.w == 0 || crate::script::joins(c.c) && ink == word_ink {
+                word.extend_from_slice(c.c.encode_utf16(&mut two));
+                word_w += c.w;
+                continue;
+            }
+            put(word_col, word_ink, Part::Word(&word, word_w, c.c == ' '));
+            word.clear();
+        }
+        if crate::script::joins(c.c) && c.w > 0 {
+            if !run.is_empty() {
+                put(run_col, run_ink, Part::Run(&run));
+                run.clear();
+            }
+            (word_col, word_ink, word_w) = (col, ink, c.w);
+            word.extend_from_slice(c.c.encode_utf16(&mut two));
+            continue;
+        }
         if (c.c == ' ' || c.w == 0) && !run.is_empty() {
             run.extend_from_slice(c.c.encode_utf16(&mut two));
         }
         if c.c == ' ' || c.w == 0 {
             continue;
         }
-        let on = (picked.0..picked.1).contains(&c.byte);
-        let ink = pieces.get(k).filter(|p| p.0 as usize <= c.byte).map_or((FG, 0), |p| ink(p.2, on));
         let alone = if filetext::turns(c.c) {
             Some(Part::Turn)
         } else if c.c < ' ' {
@@ -2199,6 +2222,9 @@ fn parts(line: &str, row: &Row, pieces: &[Piece], picked: (usize, usize), easy: 
     if !run.is_empty() {
         put(run_col, run_ink, Part::Run(&run));
     }
+    if !word.is_empty() {
+        put(word_col, word_ink, Part::Word(&word, word_w, true));
+    }
 }
 
 fn draw_row(g: &Gfx, line: &str, row: &Row, pieces: &[Piece], picked: (usize, usize), (x0, y, dy, lh): (f32, f32, f32, f32)) {
@@ -2209,6 +2235,11 @@ fn draw_row(g: &Gfx, line: &str, row: &Row, pieces: &[Piece], picked: (usize, us
             Part::Run(run) => {
                 if let Some(l) = g.make_layout(run, font, false, false) {
                     g.draw_layout(&l, x, y + dy, c);
+                }
+            }
+            Part::Word(text, places, free) => {
+                if let Some(w) = g.word(text, font, places, free) {
+                    g.draw_word(&w, x, y + dy, c);
                 }
             }
             Part::One(ch) if crate::render::is_box(ch) => crate::render::draw_box(g, ch, x, y, cw, lh, c),
@@ -2380,6 +2411,7 @@ mod tests {
         parts(l, &row, &[], (0, 0), &|_| true, &mut |col, _, p| {
             got.push(match p {
                 Part::Run(r) => (col, String::from_utf16(r).unwrap()),
+                Part::Word(r, w, free) => (col, format!("{}:{w}{}", String::from_utf16(r).unwrap(), if free { "+" } else { "" })),
                 p => (col, format!("<{p:?}>")),
             })
         });

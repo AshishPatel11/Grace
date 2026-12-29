@@ -6,12 +6,13 @@
 
 use std::time::{Duration, Instant};
 
-use qrcodegen::{QrCode, QrCodeEcc};
+use qrcodegen::QrCode;
 use serde_json::{json, Value};
 
 use crate::app::App;
 use crate::gfx::{Gfx, Rgb};
 use crate::layout::Rect;
+use crate::lightcode;
 use crate::share::{Share, State, Who, INSTALL};
 use crate::theme::*;
 
@@ -101,6 +102,8 @@ pub struct Card {
     shows: (u64, Instant),
     /// The link in the QR code, and the code.
     qr: Option<(String, QrCode)>,
+    /// For the window tests: x and y of its first dot, pixels from dot to dot, dots in a row.
+    qr_at: [f32; 4],
 }
 
 /// Everything about sharing that the window keeps for drawing.
@@ -179,27 +182,6 @@ pub fn status(s: Option<&Share>) -> &'static str {
     }
 }
 
-/// The dark squares of a QR code as few wide boxes, `m` pixels for each square, around it a
-/// white border of 4 squares (phones need it).
-fn squares(q: &QrCode, m: f32) -> Vec<Rect> {
-    let n = q.size();
-    let mut out = Vec::new();
-    for y in 0..n {
-        let mut x = 0;
-        while x < n {
-            let from = x;
-            while x < n && q.get_module(x, y) {
-                x += 1;
-            }
-            if x > from {
-                out.push(Rect::new((from + 4) as f32 * m, (y + 4) as f32 * m, (x - from) as f32 * m, m));
-            }
-            x += 1;
-        }
-    }
-    out
-}
-
 /// A part of the card, from top to bottom.
 enum Part {
     Gap(f32),
@@ -237,6 +219,7 @@ impl App {
             h: (0.0, 0.0, now),
             shows: (0, now),
             qr: None,
+            qr_at: [0.0; 4],
         });
         // An old message would cover it.
         self.toast = None;
@@ -336,7 +319,7 @@ impl App {
     pub fn share_card_state(&self) -> Value {
         let Some(c) = &self.ui.share.card else { return Value::Null };
         let r = |r: &Rect| json!([r.x, r.y, r.w, r.h]);
-        json!({"port": c.port, "rect": r(&c.rect), "warn": c.warn, "copied": c.copied.is_some(), "qr": c.qr.as_ref().map(|q| q.0.clone()),
+        json!({"port": c.port, "rect": r(&c.rect), "warn": c.warn, "copied": c.copied.is_some(), "qr": c.qr.as_ref().map(|q| q.0.clone()), "qr_at": c.qr_at,
                "picked": c.sel.map(Btn::label), "moving": self.share_card_moving(c),
                "buttons": c.btns.iter().map(|(b, x)| (b.label().to_string(), r(x))).collect::<serde_json::Map<_, _>>()})
     }
@@ -493,13 +476,13 @@ impl App {
         }
     }
 
-    /// Pixels for one square of the QR code (whole ones, so that it is sharp), and its width.
-    fn share_qr_module(&self) -> f32 {
-        (4.0 * self.gfx.scale).round().max(3.0)
+    /// Pixels from one dot of the QR code to the next, and the width of its plate.
+    fn share_qr_step(&self, q: &QrCode) -> f32 {
+        lightcode::step(q, 172.0 * self.gfx.scale)
     }
 
     fn share_qr_size(&self, c: &Card) -> f32 {
-        c.qr.as_ref().map_or(0.0, |(_, q)| (q.size() + 8) as f32 * self.share_qr_module())
+        c.qr.as_ref().map_or(0.0, |(_, q)| lightcode::width(q, self.share_qr_step(q)))
     }
 
     pub fn paint_share_card(&mut self) {
@@ -515,7 +498,7 @@ impl App {
         let s = g.scale;
         let (cw, ch) = self.client();
         if c.qr.as_ref().map(|q| q.0.as_str()) != sh.url() {
-            c.qr = sh.url().and_then(|u| Some((u.to_string(), QrCode::encode_text(u, QrCodeEcc::Low).ok()?)));
+            c.qr = sh.url().and_then(|u| Some((u.to_string(), lightcode::code(u)?)));
             c.copied = None;
         }
         c.warn &= sh.url().is_some() && !sh.public;
@@ -654,11 +637,10 @@ impl App {
                 }
                 Part::Qr(words) => {
                     if let Some((url, q)) = &c.qr {
-                        // White, so that every phone reads it: the only bright thing here.
-                        let r = Rect::new(lx, y.round(), qr, qr);
-                        g.round(r, 8.0 * s, Rgb::hex(0xF4F5F7), 1.0);
-                        let m = self.share_qr_module();
-                        g.boxes(&format!("{m} {url}"), (r.x, r.y), Rgb::hex(0x14161B), || squares(q, m));
+                        let (at, step) = ((lx, y.round()), self.share_qr_step(q));
+                        lightcode::draw(g, url, q, step, at);
+                        let edge = lightcode::edge(step);
+                        c.qr_at = [at.0 + edge, at.1 + edge, step, q.size() as f32];
                     }
                     let tx = lx + qr + 16.0 * s;
                     let ty = y + ((h - words.len() as f32 * small - 26.0 * s) / 2.0).round();
@@ -741,21 +723,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_squares_are_the_code() {
-        let q = QrCode::encode_text("https://9k5n9v0j-3000.inc1.devtunnels.ms", QrCodeEcc::Low).unwrap();
-        // A link of this length stays small enough for big squares.
-        assert!(q.size() <= 33, "{}", q.size());
-        let m = 5.0;
-        let boxes = squares(&q, m);
-        for y in -4..q.size() + 4 {
-            for x in -4..q.size() + 4 {
-                let (px, py) = ((x + 4) as f32 * m + 2.5, (y + 4) as f32 * m + 2.5);
-                assert_eq!(boxes.iter().filter(|b| b.contains(px, py)).count(), q.get_module(x, y) as usize, "{x},{y}");
-            }
-        }
-    }
 
     #[test]
     fn every_button_has_its_own_words() {

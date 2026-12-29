@@ -490,9 +490,9 @@ impl Pane {
         // The program's own title first: Claude sets it to the chat topic.
         if let Some(t) = &self.osc_title {
             let t = t.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '\\' && c != '/' && c != '.').trim();
+            // Shells put their own path in the title; the profile name reads better.
             if t.to_ascii_lowercase().ends_with(".exe") {
-                // Shells put their own path in the title; the profile name reads better.
-                return self.resumed.as_ref().and_then(|d| d.claude_name.clone()).unwrap_or(self.profile.clone());
+                return self.name_before();
             }
             let generic = t.eq_ignore_ascii_case("claude code") || t.eq_ignore_ascii_case("claude");
             if !t.is_empty() && !(generic && self.stats.claude.as_ref().is_some_and(|c| !c.name.is_empty())) {
@@ -504,7 +504,12 @@ impl Pane {
                 return c.name.clone();
             }
         }
-        self.profile.clone()
+        self.name_before()
+    }
+
+    /// Until the program says a title: the name of the chat it goes on with, or of the profile.
+    fn name_before(&self) -> String {
+        self.resumed.as_ref().and_then(|d| d.claude_name.clone()).unwrap_or(self.profile.clone())
     }
 }
 
