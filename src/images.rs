@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -20,6 +20,12 @@ pub const IMAGE_EXTS: [&str; 9] = ["png", "jpg", "jpeg", "gif", "bmp", "webp", "
 pub fn is_image_path(p: &str) -> bool {
     let lower = p.to_ascii_lowercase();
     IMAGE_EXTS.iter().any(|e| lower.ends_with(&format!(".{e}")))
+}
+
+/// Claude Code makes `[Image #N]` of a pasted path that ends like this.
+pub fn claude_takes(p: &str) -> bool {
+    let lower = p.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp"].iter().any(|e| lower.ends_with(e))
 }
 
 fn tag_re() -> &'static Regex {
@@ -187,6 +193,61 @@ pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// What Ctrl+V pastes when there is no text on the clipboard.
+#[derive(Debug, PartialEq)]
+pub enum Paste {
+    /// Claude Code takes the picture from the clipboard itself.
+    Picture,
+    /// The paths of the copied files.
+    Files,
+    /// A picture that is only there as PNG. Claude Code reads bitmaps only, so it gets a file.
+    Png,
+}
+
+/// `files`: how many are copied. `boxed`: the typing box has the keyboard, so what runs in the tab
+/// is known. Without the box a picture key goes to every tab: a Claude in WSL looks like a shell.
+pub fn what_to_paste(files: usize, bitmap: bool, png: bool, claude: bool, boxed: bool) -> Option<Paste> {
+    // Some programs copy a picture as a bitmap and as a file. The bitmap needs no file to stay.
+    if bitmap && files < 2 && claude {
+        return Some(Paste::Picture);
+    }
+    if files > 0 {
+        return Some(Paste::Files);
+    }
+    if bitmap {
+        return (claude || !boxed).then_some(Paste::Picture);
+    }
+    (png && claude).then_some(Paste::Png)
+}
+
+pub fn clipboard_has_png() -> bool {
+    use windows::Win32::System::DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW};
+    unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(windows::core::w!("PNG"))).is_ok() }
+}
+
+const PASTED: &str = "grace-pasted-";
+
+/// Saves the PNG on the clipboard as a file, for Claude Code to read.
+pub fn save_clipboard_png(hwnd: windows::Win32::Foundation::HWND) -> Result<PathBuf, String> {
+    let png = clipboard_image(hwnd).filter(|b| b.starts_with(b"\x89PNG")).ok_or("it is not a PNG picture")?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let file = std::env::temp_dir().join(format!("{PASTED}{now}.png"));
+    std::fs::write(&file, png).and_then(|_| crate::store::show(file)).map_err(|e| e.to_string()).inspect(|f| {
+        f.parent().into_iter().for_each(|d| forget_pasted(d, std::time::Duration::from_secs(24 * 3600)));
+    })
+}
+
+/// Deletes the pictures that `save_clipboard_png` made longer ago than this.
+fn forget_pasted(dir: &Path, older: std::time::Duration) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let old = || f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t > older);
+        if name.starts_with(PASTED) && name.ends_with(".png") && old() {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 /// The picture on the clipboard as file bytes (PNG if offered, else a BMP made from the bitmap).
 pub fn clipboard_image(hwnd: windows::Win32::Foundation::HWND) -> Option<Vec<u8>> {
     use windows::core::w;
@@ -265,6 +326,35 @@ mod tests {
         assert!(is_image_path(r"C:\shots\Screen 1.PNG"));
         assert!(is_image_path("out/chart.webp"));
         assert!(!is_image_path("src/app.rs"));
+    }
+
+    #[test]
+    fn what_a_copy_pastes() {
+        let (claude, shell, boxed) = (|f, b, p| what_to_paste(f, b, p, true, false), |f, b, p| what_to_paste(f, b, p, false, false), |f, b, p| what_to_paste(f, b, p, false, true));
+        // Copied in Explorer: files only.
+        assert_eq!([claude(1, false, false), shell(3, false, false), boxed(1, false, false)], [Some(Paste::Files), Some(Paste::Files), Some(Paste::Files)]);
+        // A screenshot. A tab that looks like a shell can be a Claude in WSL: it gets the key.
+        assert_eq!([claude(0, true, true), shell(0, true, true), boxed(0, true, true)], [Some(Paste::Picture), Some(Paste::Picture), None]);
+        // A bitmap and its file: the bitmap. Several files are more than the bitmap shows.
+        assert_eq!([claude(1, true, false), claude(2, true, false), shell(1, true, false)], [Some(Paste::Picture), Some(Paste::Files), Some(Paste::Files)]);
+        // Only PNG.
+        assert_eq!([claude(0, false, true), shell(0, false, true)], [Some(Paste::Png), None]);
+        assert_eq!(claude(0, false, false), None);
+    }
+
+    #[test]
+    fn only_old_pasted_pictures_are_deleted() {
+        let d = std::env::temp_dir().join(format!("grace-old-pasted-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (mine, other) = (d.join(format!("{PASTED}1.png")), d.join("holiday.png"));
+        std::fs::write(&mine, "x").unwrap();
+        std::fs::write(&other, "x").unwrap();
+        forget_pasted(&d, std::time::Duration::from_secs(3600));
+        assert!(mine.exists(), "still in use");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        forget_pasted(&d, std::time::Duration::ZERO);
+        assert!(!mine.exists() && other.exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

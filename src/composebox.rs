@@ -258,7 +258,6 @@ impl App {
         self.box_changed(id);
     }
 
-    /// Paste the clipboard into the box. A picture goes to Claude (Alt+V), like before.
     /// Put text into pane `id`'s box at the caret (like a paste).
     pub fn box_insert(&mut self, id: u64, text: &str) {
         if let Some(p) = self.panes.get_mut(&id) {
@@ -267,6 +266,7 @@ impl App {
         self.box_changed(id);
     }
 
+    /// Paste the clipboard into the box. A picture goes to Claude (Alt+V), like before.
     pub fn box_paste(&mut self, id: u64) {
         match win::clipboard_text(self.hwnd) {
             Some(t) if !t.is_empty() => {
@@ -275,13 +275,7 @@ impl App {
                 }
                 self.box_changed(id);
             }
-            _ => {
-                // Only Claude takes pictures (Alt+V); a shell would get a stray key.
-                if win::clipboard_has_image() && self.panes.get(&id).is_some_and(|p| p.is_claude()) {
-                    self.note_pasted_image(id);
-                    self.write_focused(b"\x1bv".to_vec());
-                }
-            }
+            _ => self.paste_no_text(id),
         }
     }
 

@@ -34,7 +34,7 @@ The finished `grace.exe` does not load Windows' files for internet connections (
 | Claude Code's `settings.json` | To see if it runs full-screen, and to copy a short list of harmless settings when you add an account |
 | The files of your project, and git's own files | To show files, changes and the last commit |
 | Chrome's file `Local State` | The names of your Chrome profiles, for the menu that gives each account a profile. When you open a menu that shows them. Nothing else of Chrome is read |
-| The clipboard | When you paste. A copy of a pasted picture stays in memory, so that Grace can show it small |
+| The clipboard | When you paste: text, pictures, and the paths of copied files. A copy of a pasted picture stays in memory, so that Grace can show it small |
 | The microphone | Only while the mic is on: when you hold Right Alt, after you press the mic button, or when a program on your PC asks for it through the [local pipe](SECURITY.md#the-local-pipe) |
 | Windows' lists of programs, open ports, memory and network speed | For the numbers and buttons on the tabs |
 
@@ -71,6 +71,8 @@ the index until you open the search again. You can delete `chat_index.json` at a
 **Other places**
 
 - `%LOCALAPPDATA%\Grace\whisper`: the speech engine and its model.
+- `%TEMP%\grace-pasted-….png`: a picture you pasted, only when its program copied it as PNG alone. Claude
+  Code needs a file then. Grace deletes it when you paste such a picture again, a day or more later.
 - `%TEMP%\grace-voice-….wav`: what you said, while it is turned into text. Then it is deleted. If Grace
   crashes in that moment, the file stays.
 - If you installed it: the program in `%LOCALAPPDATA%\Programs\Grace`, a shortcut in the Start menu, and

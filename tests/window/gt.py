@@ -43,6 +43,58 @@ u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wint
 u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 
 
+def own_clipboard():
+    """Runs this script again in a hidden "window station" of its own. That has its own clipboard,
+    so the clipboard of the person at the PC is not read and not changed. Call it before anything
+    else. Only a program that is started in the station has its programs in there too: that is why
+    it starts again, and does not just move over."""
+    H, W, D = wintypes.HANDLE, wintypes.LPCWSTR, wintypes.DWORD
+    w, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    w.CreateWindowStationW.restype = w.CreateDesktopW.restype = w.GetProcessWindowStation.restype = H
+    w.CreateWindowStationW.argtypes = [W, D, D, ctypes.c_void_p]
+    w.CreateDesktopW.argtypes = [W, W, ctypes.c_void_p, D, D, ctypes.c_void_p]
+    w.SetProcessWindowStation.argtypes = [H]
+    w.GetUserObjectInformationW.argtypes = [H, ctypes.c_int, ctypes.c_void_p, D, ctypes.c_void_p]
+
+    def name(station):
+        b = ctypes.create_unicode_buffer(260)
+        w.GetUserObjectInformationW(station, 2, b, ctypes.sizeof(b), ctypes.byref(D()))
+        return b.value
+
+    normal = w.GetProcessWindowStation()
+    if os.environ.get("GT_STATION"):
+        assert name(normal) == os.environ["GT_STATION"], "this is not the clipboard for tests"
+        return
+    st = w.CreateWindowStationW(None, 0, 0xF037F, None)
+    if not (st and w.SetProcessWindowStation(st)):
+        raise SystemExit(f"no window station of its own: {ctypes.get_last_error()}")
+    desk = w.CreateDesktopW("Default", None, None, 0, 0xF01FF, None)
+    w.SetProcessWindowStation(normal)
+    if not desk:
+        raise SystemExit("no desktop of its own")
+
+    class Startup(ctypes.Structure):  # Python's own one cannot name a desktop
+        _fields_ = [("size", D), ("_1", ctypes.c_void_p), ("desktop", W), ("title", W), ("_2", D * 7), ("flags", D), ("_3", D), ("_4", ctypes.c_void_p), ("std", H * 3)]
+
+    class Started(ctypes.Structure):
+        _fields_ = [("process", H), ("thread", H), ("pid", D), ("tid", D)]
+
+    os.environ["GT_STATION"] = name(st)
+    k.GetStdHandle.restype = H
+    std = (H * 3)(*[k.GetStdHandle(D(-10 - i & 0xFFFFFFFF)) for i in range(3)])
+    for h in std:
+        k.SetHandleInformation(H(h), 1, 1)
+    how, new, code = Startup(desktop=name(st) + "\\Default", flags=0x100, std=std), Started(), D()
+    how.size = ctypes.sizeof(how)
+    line = ctypes.create_unicode_buffer(subprocess.list2cmdline([sys.executable, *sys.argv]))
+    sys.stdout.flush()
+    if not k.CreateProcessW(None, line, None, None, True, 0, None, None, ctypes.byref(how), ctypes.byref(new)):
+        raise SystemExit(f"could not start again: {ctypes.get_last_error()}")
+    k.WaitForSingleObject(H(new.process), D(0xFFFFFFFF))
+    k.GetExitCodeProcess(H(new.process), ctypes.byref(code))
+    sys.exit(code.value)
+
+
 def stand_in(source, name="claude"):
     """Builds a stand-in for claude.exe (each in its own folder, the name must be claude.exe)."""
     src, exe = HERE / f"{source}.rs", OUT / source / f"{name}.exe"

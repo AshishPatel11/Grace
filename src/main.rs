@@ -63,7 +63,7 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDefaultDllDirec
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext, ImmSetCompositionWindow, CFS_POINT, COMPOSITIONFORM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT};
-use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
+use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use app::{App, Deferred};
@@ -468,14 +468,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> 
         }
         WM_DROPFILES => {
             let hdrop = HDROP(wp.0 as *mut _);
-            let n = DragQueryFileW(hdrop, 0xFFFF_FFFF, None);
-            let mut files = Vec::new();
-            for i in 0..n {
-                let len = DragQueryFileW(hdrop, i, None) as usize;
-                let mut buf = vec![0u16; len + 1];
-                DragQueryFileW(hdrop, i, Some(&mut buf));
-                files.push(String::from_utf16_lossy(&buf[..len]));
-            }
+            let files = win::file_list(hdrop);
             DragFinish(hdrop);
             with_app(|a| a.on_drop(files));
             Some(0)

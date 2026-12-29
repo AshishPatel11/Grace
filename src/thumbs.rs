@@ -172,7 +172,7 @@ pub fn load_source(chats: &mut HashMap<String, ChatImages>, panes: &HashMap<u64,
             return Some(PicSource::Bytes(b));
         }
     }
-    panes.get(&pv.pane)?.pending_images.get(&pv.n).cloned().map(PicSource::Bytes)
+    panes.get(&pv.pane)?.pending_images.get(&pv.n).cloned()
 }
 
 pub fn preview_for(r: &ThumbRef, pane: u64, session: &str) -> Option<Preview> {

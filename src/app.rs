@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::config::{self, Config, SavedNode, SavedPane, SavedSession, SavedTab};
+use crate::images::{self, Paste};
 use crate::input::*;
 use crate::layout::{neighbor, Divider, Node, Rect};
 use crate::links::{self, Link, Target};
@@ -1734,7 +1735,12 @@ impl App {
                 let f = |k: &str| j.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
                 self.on_mouse_move(f("x"), f("y"));
                 self.invalidate();
-                json!({"ok": true, "preview": self.ui.preview.as_ref().map(|p| p.title.clone())})
+                // "pasted": where the picture of an `[Image #N]` that is not sent yet comes from.
+                let pasted = self.ui.preview.as_ref().and_then(|v| self.panes.get(&v.pane)?.pending_images.get(&v.n)).map(|p| match p {
+                    crate::gfx::PicSource::File(f) => f.as_str(),
+                    crate::gfx::PicSource::Bytes(_) => "clipboard",
+                });
+                json!({"ok": true, "preview": self.ui.preview.as_ref().map(|p| p.title.clone()), "pasted": pasted})
             }
             // Bring tab `tab` next to the focused pane of tab `into` (default: the active tab).
             // {"cmd":"join","tab":3,"into":1,"vertical":true}
@@ -2473,13 +2479,35 @@ impl App {
         let Some(id) = self.focused_id() else { return };
         match win::clipboard_text(self.hwnd) {
             Some(t) if !t.is_empty() => self.paste_text(id, t, true),
-            _ => {
-                if win::clipboard_has_image() {
-                    // Claude Code reads pictures from the clipboard on Alt+V.
-                    self.note_pasted_image(id);
-                    self.write_focused(b"\x1bv".to_vec());
-                }
+            _ => self.paste_no_text(id),
+        }
+    }
+
+    /// Ctrl+V with no text on the clipboard: a picture, files copied in Explorer, or nothing that
+    /// Grace can use. That last one says so: a key that does nothing looks broken.
+    pub(crate) fn paste_no_text(&mut self, id: u64) {
+        let files = win::clipboard_files(self.hwnd);
+        if self.is_file(id) {
+            // Like files dropped on a file pane.
+            files.iter().for_each(|f| self.open_file(f, None));
+            return;
+        }
+        let Some(p) = self.panes.get(&id).filter(|p| p.live.is_some()) else { return };
+        let (claude, boxed) = (p.is_claude(), self.box_takes_keys() == Some(id));
+        let (bitmap, png) = (win::clipboard_has_image(), images::clipboard_has_png());
+        match images::what_to_paste(files.len(), bitmap, png, claude, boxed) {
+            Some(Paste::Picture) => {
+                // Claude Code reads pictures from the clipboard on Alt+V.
+                self.note_pasted_image(id);
+                self.write_focused(b"\x1bv".to_vec());
             }
+            Some(Paste::Files) => self.put_files(id, &files),
+            Some(Paste::Png) => match images::save_clipboard_png(self.hwnd) {
+                Ok(f) => self.put_files(id, &[f.display().to_string()]),
+                Err(e) => self.show_toast(format!("The picture could not be pasted: {e}")),
+            },
+            None if bitmap || png => self.show_toast("Only a Claude chat takes a picture.".into()),
+            None => self.show_toast("Grace cannot paste this. It takes text, pictures and files.".into()),
         }
     }
 
@@ -3821,10 +3849,21 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
             return;
         }
         let Some(id) = self.focused_id() else { return };
+        self.put_files(id, &files);
+    }
+
+    /// Files dropped on the window, or copied and pasted: their paths go to pane `id`. Claude Code
+    /// makes a picture of the path of a picture.
+    fn put_files(&mut self, id: u64, files: &[String]) {
         let text = files.iter().map(|f| if f.contains(' ') { format!("\"{f}\"") } else { f.clone() }).collect::<Vec<_>>().join(" ");
         if self.box_takes_keys() == Some(id) {
             self.box_char(&format!("{text} "), false);
             return;
+        }
+        if self.panes.get(&id).is_some_and(|p| p.is_claude()) {
+            for f in files.iter().filter(|f| images::claude_takes(f)) {
+                self.note_picture(id, crate::gfx::PicSource::File(f.clone()));
+            }
         }
         self.paste_text(id, text, false);
     }

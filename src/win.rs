@@ -13,8 +13,8 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::UI::Shell::{
-    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME,
-    NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
+    DragQueryFileW, ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME,
+    NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, HDROP, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, FlashWindowEx, MessageBoxW, FLASHWINFO, FLASHW_TIMERNOFG, FLASHW_TRAY, HICON, ICONINFO,
@@ -25,6 +25,7 @@ pub const CF_UNICODETEXT: u32 = 13;
 pub const CF_BITMAP: u32 = 2;
 pub const CF_DIB: u32 = 8;
 pub const CF_DIBV5: u32 = 17;
+pub const CF_HDROP: u32 = 15;
 pub const WM_APP_TRAY: u32 = 0x8000 + 2;
 
 /// Windows' "animation effects" (Settings > Accessibility > Visual effects) are on.
@@ -69,6 +70,32 @@ pub fn clipboard_text(hwnd: HWND) -> Option<String> {
         })();
         let _ = CloseClipboard();
         out
+    }
+}
+
+/// Files copied in Explorer (their full paths). Empty: there are none on the clipboard.
+pub fn clipboard_files(hwnd: HWND) -> Vec<String> {
+    unsafe {
+        if IsClipboardFormatAvailable(CF_HDROP).is_err() || OpenClipboard(Some(hwnd)).is_err() {
+            return Vec::new();
+        }
+        let files = GetClipboardData(CF_HDROP).map(|h| file_list(HDROP(h.0))).unwrap_or_default();
+        let _ = CloseClipboard();
+        files
+    }
+}
+
+/// The paths in Windows' list of files: dropped on a window, or copied.
+pub fn file_list(list: HDROP) -> Vec<String> {
+    unsafe {
+        (0..DragQueryFileW(list, 0xFFFF_FFFF, None))
+            .map(|i| {
+                let mut buf = vec![0u16; DragQueryFileW(list, i, None) as usize + 1];
+                let len = DragQueryFileW(list, i, Some(&mut buf)) as usize;
+                String::from_utf16_lossy(&buf[..len])
+            })
+            .filter(|f| !f.is_empty())
+            .collect()
     }
 }
 

@@ -239,8 +239,14 @@ new line, Enter sends. Ctrl+Up and Ctrl+Down bring back messages you sent from t
 - A `/` in the empty box goes straight to Claude, so its list of commands shows.
 - While Claude asks you something, every key goes to Claude.
 
-**Paste.** Ctrl+V pastes text. If the clipboard holds only a picture, Claude gets the picture. When
-you paste several lines into a plain shell, Grace asks first, because each line would run.
+**Paste.** Ctrl+V takes what you copied:
+
+- **Text.** When you paste several lines into a plain shell, Grace asks first, because each line would run.
+- **A picture**, like a screenshot: Claude gets the picture. A plain shell cannot take one.
+- **Files or folders** copied in Explorer: their paths. Claude makes `[Image #1]` of the path of a PNG,
+  JPG, GIF or WebP picture, and can open other files by their path. In a file pane, the files open there.
+
+If text and a picture were copied together, like cells in Excel, Ctrl+V pastes the text.
 
 **Drop files** on the window to paste their paths. Dropped on a file pane, they open there.
 

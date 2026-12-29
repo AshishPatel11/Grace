@@ -65,7 +65,14 @@ impl App {
     /// A picture was just pasted into Claude (Alt+V). Keep a copy, because Claude only
     /// saves it in the chat log once the message is sent.
     pub fn note_pasted_image(&mut self, id: u64) {
-        let Some(bytes) = images::clipboard_image(self.hwnd) else { return };
+        if let Some(bytes) = images::clipboard_image(self.hwnd) {
+            self.note_picture(id, PicSource::Bytes(bytes));
+        }
+    }
+
+    /// Claude in pane `id` gets this picture now, from the clipboard or as the path of a file. Each
+    /// one counts, or the next one would show under the wrong number.
+    pub fn note_picture(&mut self, id: u64, picture: PicSource) {
         let Some(p) = self.panes.get(&id) else { return };
         let session = p.stats.claude.as_ref().map(|c| c.session_id.clone()).unwrap_or_default();
         // Claude numbers pictures across the whole chat, so the next one is one past the highest.
@@ -78,7 +85,7 @@ impl App {
         let p = self.panes.get_mut(&id).unwrap();
         p.pending_images.retain(|n, _| *n > base);
         let n = p.pending_images.keys().copied().max().unwrap_or(0).max(base) + 1;
-        p.pending_images.insert(n, bytes);
+        p.pending_images.insert(n, picture);
     }
 
     pub fn paint_preview(&mut self) {
@@ -99,7 +106,7 @@ impl App {
                 }
             }
             // Pasted but not sent yet: our own copy.
-            panes.get(&pv.pane)?.pending_images.get(&pv.n).cloned().map(PicSource::Bytes)
+            panes.get(&pv.pane)?.pending_images.get(&pv.n).cloned()
         });
         let g = &self.gfx;
         let (cw, chh) = self.client();

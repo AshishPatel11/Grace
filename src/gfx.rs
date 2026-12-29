@@ -120,6 +120,7 @@ pub struct Gfx {
 }
 
 /// Where a preview picture comes from.
+#[derive(Clone)]
 pub enum PicSource {
     Bytes(Vec<u8>),
     File(String),

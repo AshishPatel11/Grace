@@ -386,8 +386,8 @@ pub struct Pane {
     pub compose: crate::compose::Compose,
     /// The box text measured for drawing and clicks: (text version, width, layout).
     pub compose_layout: Option<(u64, u32, windows::Win32::Graphics::DirectWrite::IDWriteTextLayout)>,
-    /// Pictures pasted into Claude but not sent yet: Claude's number -> file bytes (for previews).
-    pub pending_images: std::collections::HashMap<u32, Vec<u8>>,
+    /// Pictures pasted into Claude but not sent yet: Claude's number -> the picture (for previews).
+    pub pending_images: std::collections::HashMap<u32, crate::gfx::PicSource>,
     /// Letters drawn before Claude drew them (see `predict.rs`).
     pub predict: crate::predict::Predict,
     /// Which pictures each screen row points to, by the row's content hash (thumbnails).
