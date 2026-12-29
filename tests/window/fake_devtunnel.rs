@@ -4,8 +4,11 @@
 //              "drop" is there), old (the older form with two addresses)
 //   login      what `user login` does: ok, wait (until "login" changes), fail
 //   signed_in  is there once somebody signed in
+//   tunnels    a folder: one file for each tunnel on the account (its label, its description), and an
+//              open file next to it while something hosts it. Ten is the most, as for the real one
 //   log        one line for each start: process id, what it is, the arguments
 use std::io::Write;
+use std::os::windows::fs::OpenOptionsExt;
 use std::{env, fs, path::PathBuf, process::Command, thread::sleep, time::Duration};
 
 fn dir() -> PathBuf {
@@ -18,7 +21,8 @@ fn read(name: &str) -> String {
 
 fn log(what: &str) {
     let mut f = fs::OpenOptions::new().create(true).append(true).open(dir().join("log")).unwrap();
-    writeln!(f, "{} {what}", std::process::id()).unwrap();
+    // In one piece: several of them can write at the same time.
+    f.write_all(format!("{} {what}\n", std::process::id()).as_bytes()).unwrap();
 }
 
 fn child(name: &str) {
@@ -47,8 +51,14 @@ fn main() {
             fs::write(dir().join("signed_in"), "").unwrap();
             println!("Logged in as someone using GitHub.");
         }
-        ["host", "-p", port, "--protocol", "http"] => host(port),
-        ["host", "-p", port, "--protocol", "http", "--allow-anonymous"] => host(port),
+        ["host", "-p", port, "--protocol", "http", "--labels", label, "--description", run] => host(port, label, run),
+        ["host", "-p", port, "--protocol", "http", "--labels", label, "--description", run, "--allow-anonymous"] => host(port, label, run),
+        ["list", "--json"] => list(None),
+        ["list", "--labels", label, "--json"] => list(Some(label)),
+        ["delete", id, "-f"] => {
+            fs::remove_file(dir().join("tunnels").join(id)).unwrap();
+            println!("Deleted: {id}");
+        }
         _ => {
             log("UNKNOWN ARGUMENTS");
             std::process::exit(2);
@@ -56,7 +66,32 @@ fn main() {
     }
 }
 
-fn host(port: &str) {
+/// Every tunnel: its name, label and description.
+fn tunnels() -> Vec<(String, String, String)> {
+    let files = fs::read_dir(dir().join("tunnels")).into_iter().flatten().flatten();
+    let names = files.map(|f| f.file_name().to_string_lossy().to_string()).filter(|n| !n.ends_with(".open"));
+    names.map(|n| {
+        let text = read(&format!("tunnels/{n}"));
+        let (label, run) = text.split_once(' ').unwrap_or((&text, ""));
+        (n, label.to_string(), run.to_string())
+    }).collect()
+}
+
+fn list(only: Option<&str>) {
+    let all: Vec<String> = tunnels().into_iter().filter(|t| only.is_none_or(|l| l == t.1)).map(|(id, label, run)| {
+        // Nobody else can open the file while a host runs.
+        let open = dir().join("tunnels").join(format!("{id}.open"));
+        let hosts = (open.exists() && fs::File::open(open).is_err()) as u8;
+        format!("    {{\n      \"tunnelId\": \"{id}\",\n      \"hostConnections\": {hosts},\n      \"labels\": [\n        \"{label}\"\n      ],\n      \"description\": \"{run}\"\n    }}")
+    }).collect();
+    if all.is_empty() {
+        println!("{{\n  \"warning\": \"No tunnels found.\"\n}}");
+    } else {
+        println!("{{\n  \"tunnels\": [\n{}\n  ]\n}}", all.join(",\n"));
+    }
+}
+
+fn host(port: &str, label: &str, run: &str) {
     println!("Welcome to dev tunnels!\nCLI version: 1.0.0 (stand-in)\n");
     let fail = |why: &str| {
         eprintln!("Tunnel service error: {why}\nRequest ID: 00000000-0000-0000-0000-000000000000");
@@ -64,6 +99,10 @@ fn host(port: &str) {
     };
     if !dir().join("signed_in").exists() {
         fail("Request not permitted. Unauthorized tunnel creation access: Anonymous does not have 'create' access scope for The default tunnel domain.");
+    }
+    if tunnels().len() >= 10 {
+        eprintln!("Rate limit exceeded. Please wait about a minute and try again.");
+        std::process::exit(1);
     }
     child("helper");
     let mode = read("mode");
@@ -76,6 +115,10 @@ fn host(port: &str) {
     // Eight letters and digits, others each time, as the real one does.
     let mut n = std::process::id() as u64 * 7_919 + 104_729;
     let id: String = (0..8).map(|_| { n = n * 48_271 % 2_147_483_647; b"0123456789bcdfghjklmnpqrstvwxz"[n as usize % 30] as char }).collect();
+    fs::create_dir_all(dir().join("tunnels")).unwrap();
+    let name = format!("stand-in-{id}.inc1");
+    fs::write(dir().join("tunnels").join(&name), format!("{label} {run}")).unwrap();
+    let _open = fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(0).open(dir().join("tunnels").join(format!("{name}.open"))).unwrap();
     println!("Hosting port: {port}");
     if mode == "old" {
         println!("Connect via browser: https://{id}.inc1.devtunnels.ms:{port}, https://{id}-{port}.inc1.devtunnels.ms");
@@ -83,7 +126,7 @@ fn host(port: &str) {
         println!("Connect via browser: https://{id}-{port}.inc1.devtunnels.ms");
     }
     println!("Inspect network activity: https://{id}-{port}-inspect.inc1.devtunnels.ms\n");
-    println!("Ready to accept connections for tunnel: stand-in-hill-abc1234.inc1");
+    println!("Ready to accept connections for tunnel: {name}");
     let _ = std::io::stdout().flush();
     loop {
         sleep(Duration::from_millis(100));

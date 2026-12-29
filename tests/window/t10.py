@@ -1,6 +1,6 @@
 """Sharing a dev server with a link: the button, the card, every state, and that no program stays
 behind. A stand-in for Microsoft's devtunnel.exe; nothing leaves this PC, no real sign-in."""
-import ctypes,json,os,shutil,socket,subprocess,sys,time
+import ctypes,json,os,re,shutil,socket,subprocess,sys,time
 import gt
 from ctypes import wintypes
 s=gt.send; ok=0; bad=[]; T0=time.time()
@@ -20,6 +20,10 @@ D.mkdir(parents=True,exist_ok=True); BIN.mkdir(exist_ok=True)
 def put(n,t=""): (D/n).write_text(t)
 def gone(n): (D/n).unlink(missing_ok=True)
 for n in ("mode","login","signed_in","log","drop"): gone(n)
+TUN=D/"tunnels"; shutil.rmtree(TUN,ignore_errors=True); TUN.mkdir()
+def tuns(): return sorted(f.name for f in TUN.iterdir() if f.suffix!=".open")   # on the account
+def by_hand(n): (TUN/n).write_text("my-label made by hand")
+by_hand("mine.inc1")   # one that Grace did not make
 TOOL=D/"devtunnel.exe"; gone("devtunnel.exe")   # not installed yet
 real=gt.stand_in("fake_devtunnel","devtunnel")
 (BIN/"winget.cmd").write_text("@echo stand-in winget %*\r\n")
@@ -85,7 +89,7 @@ btn("Cancel"); check("cancel ends the sign-in",wait(lambda:not runs("user login"
 put("login","fail"); mouse(chip()["share"]); wait(lambda:st()=="signed out"); btn("Sign in with Microsoft"); check("a sign-in that failed",wait(lambda:(sh() or {}).get("text")=="tried"),S()); check("the tool got -e","user login -e" in [a for _,a in log()],log())
 put("login","ok"); btn("Sign in with GitHub"); check("signed in: goes on to the link",wait(lambda:st()=="on"),S())
 # the link, private
-u=sh()["text"]; first=runs("host"); check("private is the start",not sh()["public"] and [a for p,a in log() if p in first]==[f"host -p {P} --protocol http"],log())
+u=sh()["text"]; first=runs("host"); check("private is the start",not sh()["public"] and len(first)==1 and [a for p,a in log() if p in first and re.fullmatch(rf"host -p {P} --protocol http --labels grace-[0-9a-f]{{8}} --description Grace-[0-9a-f]{{8}}",a)],log())
 check("the link",u.startswith("https://") and u.endswith(f"-{P}.inc1.devtunnels.ms"),u); check("the card's buttons",set(card()["buttons"])=={"Copy","Only me","Anyone with the link","Open link","Stop sharing"},card()); shot=pic("c1_private")
 check("QR code holds the link",card()["qr"]==u,card())
 def decode(f,u):
@@ -102,10 +106,10 @@ check("the sidebar says it is shared","Shared, only for you" in says(),says()); 
 # public
 menu("Make public…"); check("the warning first",card()["warn"] and not sh()["public"] and runs("host")==first,S()); check("the warning has its buttons",wait(lambda:{"Make public","Keep private"}<=set(card()["buttons"]),2),card()); pic("d1_warning")
 s(cmd="key",vk=13); check("Enter does not make it public",not sh()["public"] and runs("host")==first); s(cmd="key",vk=27); check("Esc closes only the warning",card() and not card()["warn"]); btn("Anyone with the link"); btn("Keep private"); check("keep private",not sh()["public"] and not card()["warn"] and runs("host")==first)
-btn("Anyone with the link"); rest(); mouse(card()["buttons"]["Make public"]); check("public after the second click",wait(lambda:st()=="on" and sh()["public"]),S()); now=runs("host"); check("the tool started again with --allow-anonymous",[a for p,a in log() if p in now]==[f"host -p {P} --protocol http --allow-anonymous"] and not set(now)&set(first),log()); v=sh()["text"]; check("the link is a new one",v!=u and card()["qr"]==v,(u,v)); shot=pic("d2_public")
+btn("Anyone with the link"); rest(); mouse(card()["buttons"]["Make public"]); check("public after the second click",wait(lambda:st()=="on" and sh()["public"]),S()); now=runs("host"); check("the tool started again with --allow-anonymous",[a.endswith("--allow-anonymous") for p,a in log() if p in now]==[True] and not set(now)&set(first),log()); v=sh()["text"]; check("the link is a new one",v!=u and card()["qr"]==v,(u,v)); shot=pic("d2_public")
 if seen is not None: check("QR code of the new link",decode(shot,v))
 s(cmd="key",vk=27); s(cmd="mouse",do="move",x=640,y=300); time.sleep(.3); gt.shot("d3_chip_public"); check("the sidebar says it is public","Shared with anyone" in says(),says()); check("menu while public","Make private" in menu()["items"] and "Make public…" not in menu()["items"],menu())
-menu("Make private"); check("private again",wait(lambda:st()=="on" and not sh()["public"]) and not runs(f"host -p {P} --protocol http --allow"),S()); s(cmd="key",vk=27)
+menu("Make private"); check("private again",wait(lambda:st()=="on" and not sh()["public"]) and not [p for p,a in log() if a.startswith(f"host -p {P} ") and a.endswith("--allow-anonymous") and alive(p)],S()); s(cmd="key",vk=27)
 # speed, and nothing drawn at rest
 def at_rest():
     # The real mouse over the window draws too, and when a window of another test closes, Windows
@@ -119,6 +123,14 @@ for _ in range(4):
     for r in b: s(cmd="mouse",do="move",x=mid(r)[0],y=mid(r)[1]); time.sleep(.03)
 l=s(cmd="list"); check("a frame with the card is fast",l["frame_avg_ms"]<6,l["frame_avg_ms"]); print("rest: frames in 1.6 s",f,"and with the card",f2,"| card frame avg/max ms",l["frame_avg_ms"],l["frame_max_ms"],"n",l["frames"])
 btn("Stop sharing"); check("stop: the tool and its helper are gone",wait(lambda:not runs("host") and not runs("helper"),3) and sh() is None and card() is None,S())
+check("stop: its tunnel is deleted, the one made by hand stays",wait(lambda:tuns()==["mine.inc1"],5),(tuns(),log()[-4:]))
+# the account is full: Grace's own leftovers go, and it tries again
+mark=(gt.ROOT/"appdata"/"Grace-dev"/"share_id").read_text()
+for i in range(9): (TUN/f"left-{i}.inc1").write_text(f"grace-{mark} Grace-0000000{i}")
+menu("Share…"); check("full of its own leftovers: shares anyway",wait(lambda:st()=="on") and wait(lambda:len(tuns())==2 and "mine.inc1" in tuns(),5),(S(),tuns())); menu("Stop sharing"); wait(lambda:tuns()==["mine.inc1"],5)
+for i in range(9): by_hand(f"other-{i}.inc1")
+menu("Share…"); check("full of others: says so, and deletes none",wait(lambda:st()=="failed") and "10 tunnels" in sh()["text"] and len(tuns())==10,(S(),tuns())); pic("e0_full"); s(cmd="key",vk=27)
+for i in range(9): (TUN/f"other-{i}.inc1").unlink()
 # what can go wrong
 put("mode","fail"); mouse(chip()["share"]); check("failed, with the tool's reason",wait(lambda:st()=="failed") and "limit of 10 tunnels" in sh()["text"] and "Request ID" not in sh()["text"],S()); pic("e1_failed"); put("mode","slow"); btn("Try again"); check("starting",st()=="starting" and wait(lambda:runs("helper"))); pic("e2_starting"); btn("Cancel"); check("cancel while it starts",wait(lambda:not runs("host") and not runs("helper"),3),log())
 put("mode","silent"); menu("Share…"); wait(lambda:runs("host")); S(do="age",port=P,secs=61); check("no link within a minute",st()=="failed" and wait(lambda:not runs("host"),3),S()); s(cmd="key",vk=27)
@@ -145,7 +157,8 @@ s(cmd="scale",to=1); gt.size(1280,780)
 # the log has no link, and no program stays when Grace is ended by force
 data=gt.ROOT/"appdata"/"Grace-dev"; check("no link in Grace's files",not [f for f in data.rglob("*") if f.is_file() and b"devtunnels.ms" in f.read_bytes()])
 check("shared before the end",len(runs("host"))==1); subprocess.run(["taskkill","/F","/PID",(gt.ROOT/"pid").read_text()],capture_output=True); check("Grace ended by force: nothing stays",wait(lambda:not runs("host") and not runs("helper"),3),log()[-4:]); wait(lambda:not gt.hwnd())
+check("ended by force: its tunnel is left",len(tuns())==2,tuns()); left=tuns()
 # and closed the normal way
-gt.start(1280,780); time.sleep(.6); web=serve(P); wait(chip,15); menu("Share…"); wait(lambda:st()=="on"); s(cmd="key",vk=27); gt.stop(); check("Grace closed: nothing stays",wait(lambda:not runs("host") and not runs("helper"),3),log()[-4:]); check("only arguments that the tool knows","UNKNOWN ARGUMENTS" not in [a for _,a in log()],log())
+gt.start(1280,780); time.sleep(.6); web=serve(P); wait(chip,15); menu("Share…"); wait(lambda:st()=="on"); check("the next share deletes what was left",wait(lambda:len(tuns())==2 and tuns()!=left and "mine.inc1" in tuns(),6),(left,tuns())); s(cmd="key",vk=27); gt.stop(); check("Grace closed: nothing stays",wait(lambda:not runs("host") and not runs("helper"),3),log()[-4:]); check("only arguments that the tool knows","UNKNOWN ARGUMENTS" not in [a for _,a in log()],log())
 for p in runs("browser"): subprocess.run(["taskkill","/F","/PID",str(p)],capture_output=True)
 print(ok,"ok,",len(bad),"failed",bad,f"{time.time()-T0:.0f} s")

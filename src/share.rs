@@ -8,6 +8,8 @@
 //! - Sharing stops when you stop it, when its tab closes or sleeps, when Grace closes, when
 //!   another tab takes the port, or when the dev server was gone for 30 seconds.
 //! - The tool runs in a job object, so Windows ends it with Grace, also after a crash.
+//! - The tool leaves its tunnel on your account for 30 days when it is ended, and an account can
+//!   have only 10. So Grace marks its tunnels (`label`, `new_run`) and deletes them (`tidy`).
 //! - Sign-in is the tool's own: it opens the browser. Grace never reads the account or its
 //!   tokens, and never writes a link to the log.
 //!
@@ -19,7 +21,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -46,6 +48,10 @@ const SLOW: Duration = Duration::from_secs(60);
 const READY_AFTER: Duration = Duration::from_secs(3);
 /// How long the sign-in in the browser may take.
 const SIGN_IN: Duration = Duration::from_secs(300);
+/// How long one question to the tool may take while Grace tidies up.
+const TIDY: Duration = Duration::from_secs(20);
+/// So many tunnels can one account have.
+const MOST: usize = 10;
 /// The command the "Install" button runs, in a tab where you can read and answer it.
 pub const INSTALL: &str = "winget install --id Microsoft.devtunnel -e";
 
@@ -526,6 +532,104 @@ fn reason(lines: &[String]) -> Option<String> {
     Some(format!("The tool says: {short}{dots}"))
 }
 
+// ---------------- the tunnels on the account ----------------
+
+/// The names of the runs that share something now. Their tunnels are never tidied away.
+static RUNS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn runs() -> std::sync::MutexGuard<'static, Vec<String>> {
+    RUNS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Eight letters and digits that nobody else has.
+fn random() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    format!("{:08x}", std::collections::hash_map::RandomState::new().build_hasher().finish() as u32)
+}
+
+/// The mark on every tunnel of this Grace. It is random and says nothing about you. Another PC
+/// with the same account has another one, so neither deletes the tunnels of the other.
+fn label() -> String {
+    static LABEL: Mutex<String> = Mutex::new(String::new());
+    let mut l = LABEL.lock().unwrap_or_else(|e| e.into_inner());
+    if l.is_empty() {
+        let file = crate::config::data_dir().join("share_id");
+        let good = |t: &String| t.len() == 8 && t.bytes().all(|b| b.is_ascii_hexdigit());
+        let id = std::fs::read_to_string(&file).map(|t| t.trim().to_string()).ok().filter(good).unwrap_or_else(|| {
+            let new = random();
+            let _ = std::fs::write(&file, &new);
+            new
+        });
+        *l = format!("grace-{id}");
+    }
+    l.clone()
+}
+
+/// Runs the tool for one answer. None = it failed.
+fn ask(exe: &Path, args: &[&str]) -> Option<String> {
+    let job = Job::new(false).ok()?;
+    let mut out = String::new();
+    let end = run_tool(exe, args, &job, &job, Some(TIDY), |l| {
+        out.push_str(l);
+        out.push('\n');
+        true
+    });
+    matches!(end, Ok(End::Code(0))).then_some(out)
+}
+
+/// The answer of `devtunnel list --json`. Without tunnels it holds only a warning.
+fn tunnels(out: &str) -> Vec<Value> {
+    let json = out.find('{').zip(out.rfind('}')).and_then(|(a, b)| out.get(a..=b));
+    let v: Value = json.and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+    v["tunnels"].as_array().cloned().unwrap_or_default()
+}
+
+/// Which tunnels in that list can go: those with our mark that no run uses. `ended` = the run
+/// that was just stopped: the service can still count its connection for a moment.
+fn left_behind(list: &[Value], label: &str, ended: Option<&str>, on: &[String]) -> Vec<String> {
+    let ours = |t: &&Value| t["labels"].as_array().is_some_and(|l| l.iter().any(|l| l == label));
+    let free = |t: &&Value| {
+        let run = t["description"].as_str().unwrap_or("");
+        !on.iter().any(|r| r == run) && (Some(run) == ended || t["hostConnections"].as_u64() == Some(0))
+    };
+    // It goes back to the tool as an argument.
+    let name = |id: &&str| id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b));
+    list.iter().filter(ours).filter(free).filter_map(|t| t["tunnelId"].as_str()).filter(name).map(String::from).collect()
+}
+
+/// Deletes the tunnels that Grace left on the account.
+fn tidy(exe: &Path, ended: Option<&str>) {
+    // One after the other: two at once would delete the same ones.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let label = label();
+    let Some(out) = ask(exe, &["list", "--labels", &label, "--json"]) else { return };
+    let on = runs().clone();
+    for id in left_behind(&tunnels(&out), &label, ended, &on) {
+        ask(exe, &["delete", &id, "-f"]);
+    }
+}
+
+/// The same on its own thread: it asks the service, and nobody has to wait for that.
+fn tidy_soon(exe: &Path, ended: Option<String>) {
+    let exe = exe.to_path_buf();
+    let _ = std::thread::Builder::new().name("share-tidy".into()).stack_size(256 * 1024).spawn(move || tidy(&exe, ended.as_deref()));
+}
+
+/// The tool says "Rate limit exceeded. Please wait about a minute" for two things: too many
+/// questions in a short time, and too many tunnels on the account. For the second, waiting does
+/// not help.
+fn at_limit(lines: &[String]) -> bool {
+    lines.iter().any(|l| l.to_ascii_lowercase().contains("limit exceeded"))
+}
+
+fn why_limit(exe: &Path) -> String {
+    match ask(exe, &["list", "--json"]).map(|t| tunnels(&t).len()) {
+        Some(n) if n >= MOST => format!("Your account has {n} tunnels, and Microsoft allows no more. \"devtunnel list\" shows them, and \"devtunnel delete\" with a name deletes one."),
+        _ => "Microsoft's tunnel service got too many requests. Wait a minute and try again.".into(),
+    }
+}
+
 /// The whole way from "find the tool" to the link, on its own thread.
 fn work(port: u16, public: bool, who: Option<Who>, setting: String, job: Arc<Job>, say: impl Fn(News)) {
     let Some(exe) = find_tool(&setting) else { return say(News::Missing) };
@@ -542,16 +646,52 @@ fn work(port: u16, public: bool, who: Option<Who>, setting: String, job: Arc<Job
         }
         say(News::SignedIn);
     }
-    let number = port.to_string();
-    let mut args = vec!["host", "-p", &number, "--protocol", "http"];
+    // What a crash left behind, or a Grace that closed while it shared.
+    tidy_soon(&exe, None);
+    let mut end = host(&exe, port, public, &job, &say);
+    if matches!(&end, Hosted::Ended(said) if at_limit(said)) {
+        tidy(&exe, None);
+        if !job.stopped() {
+            end = host(&exe, port, public, &job, &say);
+        }
+    }
+    match end {
+        Hosted::Lost => say(News::Failed("The connection to Microsoft's tunnel service was lost.".into())),
+        _ if job.stopped() => {}
+        Hosted::NotStarted => say(News::Failed("The dev tunnels tool did not start.".into())),
+        Hosted::Ended(said) if at_limit(&said) => say(News::Failed(why_limit(&exe))),
+        Hosted::Ended(said) => match reason(&said) {
+            None => say(News::SignedOut),
+            Some(why) => say(News::Failed(why)),
+        },
+    }
+}
+
+/// How sharing ended.
+enum Hosted {
+    /// The connection is dead for good.
+    Lost,
+    NotStarted,
+    /// With the last lines of the tool.
+    Ended(Vec<String>),
+}
+
+/// Runs the tool until sharing ends, and then deletes the tunnel that it made.
+fn host(exe: &Path, port: u16, public: bool, job: &Job, say: &impl Fn(News)) -> Hosted {
+    let (number, label, run) = (port.to_string(), label(), format!("Grace-{}", random()));
+    let mut args = vec!["host", "-p", &number, "--protocol", "http", "--labels", &label, "--description", &run];
     if public {
         args.push("--allow-anonymous");
     }
+    runs().push(run.clone());
     let mut said: Vec<String> = Vec::new();
-    let mut lost = false;
-    let end = run_tool(&exe, &args, &job, &job, None, |line| {
+    let (mut lost, mut made) = (false, false);
+    let end = run_tool(exe, &args, job, job, None, |line| {
         match read_line(line, port) {
-            Said::Link(u) => say(News::Link(u)),
+            Said::Link(u) => {
+                made = true;
+                say(News::Link(u));
+            }
             Said::Ready => say(News::Ready),
             Said::Lost => {
                 lost = true;
@@ -567,18 +707,15 @@ fn work(port: u16, public: bool, who: Option<Who>, setting: String, job: Arc<Job
         }
         true
     });
-    if lost {
-        return say(News::Failed("The connection to Microsoft's tunnel service was lost.".into()));
-    }
-    if job.stopped() {
-        return;
+    runs().retain(|r| *r != run);
+    // Also when it was stopped before it gave a link: the tunnel can be there already.
+    if made || job.stopped() {
+        tidy_soon(exe, Some(run));
     }
     match end {
-        Err(_) => say(News::Failed("The dev tunnels tool did not start.".into())),
-        Ok(_) => match reason(&said) {
-            None => say(News::SignedOut),
-            Some(why) => say(News::Failed(why)),
-        },
+        _ if lost => Hosted::Lost,
+        Err(_) => Hosted::NotStarted,
+        Ok(_) => Hosted::Ended(said),
     }
 }
 
@@ -875,6 +1012,34 @@ mod tests {
         assert_eq!(why("Something odd\n   at Foo.Bar()\nRequest ID: 3"), Some("The tool says: Something odd.".into()));
         assert_eq!(why("\nRequest ID: 3\n"), Some("The tool stopped and did not say why.".into()));
         assert!(why(&"ä".repeat(500)).unwrap().ends_with('…'));
+    }
+
+    #[test]
+    fn finds_the_tunnels_it_left_behind() {
+        let t = |id: &str, label: &str, run: &str, hosts: u64| json!({"tunnelId": id, "labels": [label], "description": run, "hostConnections": hosts});
+        let list = [
+            t("old-hill-1.inc1", "grace-aa", "Grace-1", 0),
+            t("in-use-2.inc1", "grace-aa", "Grace-2", 0), // it just starts
+            t("other-pc-3.inc1", "grace-bb", "Grace-3", 0),
+            t("just-ended-4.inc1", "grace-aa", "Grace-4", 1),
+            t("other-grace-5.inc1", "grace-aa", "Grace-5", 1), // the one from the Store on this PC
+            t("--all", "grace-aa", "", 0),
+            json!({"tunnelId": "by-hand-6.inc1", "labels": [], "description": "", "hostConnections": 0}),
+            json!({"tunnelId": "odd-7.inc1"}),
+        ];
+        let on = ["Grace-2".to_string()];
+        assert_eq!(left_behind(&list, "grace-aa", Some("Grace-4"), &on), ["old-hill-1.inc1", "just-ended-4.inc1"]);
+        assert_eq!(left_behind(&list, "grace-aa", None, &on), ["old-hill-1.inc1"]);
+        // What the tool really prints.
+        assert_eq!(tunnels("Welcome!\n{\n  \"tunnels\": [\n    {\n      \"tunnelId\": \"a.inc1\"\n    }\n  ]\n}\n").len(), 1);
+        for nothing in ["{\n  \"warning\": \"No tunnels found.\"\n}", "", "}{", "No tunnels found."] {
+            assert!(tunnels(nothing).is_empty(), "{nothing}");
+        }
+        let said = |t: &str| at_limit(&[t.to_string()]);
+        assert!(said("Rate limit exceeded. Please wait about a minute and try again.") && !said("Login required."));
+        let l = label();
+        assert!(l == label() && l.len() == 14 && l.starts_with("grace-"), "{l}");
+        assert_ne!(random(), random());
     }
 
     #[test]

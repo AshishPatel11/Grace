@@ -15,7 +15,7 @@ program you start in a tab.
 | What | When | How to stop it |
 |---|---|---|
 | **The speech model is downloaded.** Three files, about 160 MB, from `github.com` and `huggingface.co`. They see your IP address, as with every download. Nothing about you is sent along | Only when you click the mic button or press Ctrl+Shift+M and the files are not there yet. It happens once. The bigger model has 488 MB | Do not click the mic, or use Windows' own engine: `voice_engine = "offline"` |
-| **A dev server you share.** What visitors ask for and what your server answers goes through Microsoft's servers. The tool `devtunnel` sends its own usage data to Microsoft | Only after you click Share. "Anyone with the link" asks once more | Do not share, or click Stop sharing. It also stops when the tab or Grace closes |
+| **A dev server you share.** What visitors ask for and what your server answers goes through Microsoft's servers. While you share, a tunnel with a random name is on your Microsoft or GitHub account for dev tunnels. The tool `devtunnel` sends its own usage data to Microsoft | Only after you click Share. "Anyone with the link" asks once more | Do not share, or click Stop sharing. It also stops when the tab or Grace closes |
 | **Your voice**, but only with Windows' online speech engine | Only if you set `voice_engine` to `modern`, `windows` or `win+h`. The normal engine works on your PC | Keep `voice_engine = "auto"`, or use `offline` |
 | **Paths on other computers.** When a path like `\\server\folder\picture.png` stands in a chat, Windows can contact that computer to look for the file. It can also sign in there with your Windows account | Only when you open it | Do not open it |
 | **A link you open** | When you open it. Your browser does the rest | |
@@ -61,6 +61,7 @@ start it copies the settings of a normal Grace on the same PC.
 | `claude-status.json` | The small settings file that Grace gives to Claude Code for its status line |
 | `recent_folders.json`, `recent_files.json` | The last 8 folders and 40 files |
 | **`chat_index.json`** | **For the search over old chats: titles and parts of your chats as plain text**, up to 32 KB of your words and 32 KB of Claude's for each chat |
+| `share_id` | A random name. Grace marks the tunnels it makes with it, so that it can find and delete its own |
 | `run_only.json` | The folders where you chose "Only run it" |
 | `grace.log` | Start times, errors, crashes. It can hold folder paths. Never what you say to the mic, and never a share link |
 

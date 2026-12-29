@@ -283,6 +283,10 @@ link, a Copy button and a QR code for your phone.
   at work.
 - Sharing stops when you click Stop sharing, when the tab closes or sleeps, when another tab takes the
   port, when Grace closes, or when the server is off for 30 seconds. A new start gives a new link.
+- An account can have 10 tunnels. Grace deletes its own when you stop sharing. One can stay when Grace closes
+  or crashes while it shares: Grace deletes it the next time you share.
+- "Your account has 10 tunnels" means that they are from somewhere else, for example from your editor,
+  another PC or an older Grace. `devtunnel list` shows them, `devtunnel delete` with a name deletes one.
 - The first visit shows a warning page from Microsoft. Press Continue there.
 
 ## Work and private account side by side
