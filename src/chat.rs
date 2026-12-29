@@ -430,9 +430,14 @@ pub fn analyze(rows: &mut [(u64, Line, Vec<VCell>)], idx: Option<&CodeIndex>, se
     // 2) Code blocks, only where Claude's answer can be.
     let ok: Vec<bool> = kind.iter().map(|k| matches!(k, Kind::Prose | Kind::Unknown)).collect();
     if let Some(idx) = idx.filter(|i| !i.blocks.is_empty()) {
-        d.cards = match_cards(&texts, &ok, idx);
+        // An answer can begin with code: then its "●" stands on the first line of the block.
+        let dotted = |r: usize| kind[r] == Kind::Prose && starts[r];
+        let code: Vec<String> = (0..n).map(|r| if dotted(r) { texts[r].trim_start_matches(['●', '⏺']).trim_start().to_string() } else { texts[r].clone() }).collect();
+        d.cards = match_cards(&code, &ok, idx);
         for c in &mut d.cards {
-            c.left = (c.top..=c.bottom).filter_map(|r| first[r]).min().unwrap_or(2).max(1);
+            // The box stands beside the "●", not around it.
+            let from = |r: usize| if dotted(r) { rows[r].2.iter().skip(1).position(|c| !c.c.is_whitespace()).map(|i| i + 1) } else { first[r] };
+            c.left = (c.top..=c.bottom).filter_map(from).min().unwrap_or(2).max(1);
             let cols = rows[c.top].2.len();
             c.room_top = last[c.top].map_or(true, |l| l + 14 < cols);
         }
@@ -854,6 +859,25 @@ mod tests {
         let c = &d.cards[0];
         assert_eq!((c.top, c.bottom, c.cut_top, c.cut_bottom), (2, 2, false, false));
         assert_eq!((c.lang.as_str(), &*c.code), ("bash", "cargo build --release"));
+    }
+
+    #[test]
+    fn an_answer_that_begins_with_code() {
+        let idx = CodeIndex::from_markdown("```\nFree limits\n\n- one\n- two\n```");
+        let code = Rgb(177, 185, 249);
+        let mut first = row("● Free limits", code, Flags::empty());
+        first.2[0].fg = WHITE;
+        let line = |s: &str| row(s, code, Flags::empty());
+        let mut rows = vec![plain("❯ give me the list"), plain(""), first, plain(""), line("  - one"), line("  - two"), plain(""), plain("✻ Cooked for 3s")];
+        let d = analyze(&mut rows, Some(&idx), &mut HashMap::new());
+        assert_eq!(d.cards.len(), 1);
+        let c = &d.cards[0];
+        assert_eq!((c.top, c.bottom, c.left, c.cut_top, &*c.code), (2, 5, 2, false, "Free limits\n\n- one\n- two"));
+        // It is code, no list: its signs stay. The "●" is still there.
+        assert_eq!((rows[4].2[2].c, rows[2].2[0].c), ('-', '●'));
+        // The first words of a tool call are not code.
+        let mut tool = vec![plain(""), dot(OK, "Free limits"), plain(""), line("  - one"), line("  - two"), plain("")];
+        assert!(analyze(&mut tool, Some(&idx), &mut HashMap::new()).cards.is_empty());
     }
 
     #[test]

@@ -390,6 +390,7 @@ commits as a graph, what is not committed yet, and your branches. The line you a
   ticked changes to Claude and puts its words in the box. You can change them.
 - **A commit in the graph:** click it to see its files. Click a file to see what changed. "Ask Claude" puts
   the commit into your message and sends nothing. The arrow takes the commit back with a new commit.
+- **All branches** over the graph: show all of them, or only one.
 - **Branches:** click one to switch to it. Right-click: merge, new branch, delete.
 - **The box icon** puts all your changes aside. They wait in the list of branches.
 - **Conflicts:** the files marked with "!" need you. Ask Claude to solve them, or stop the merge.

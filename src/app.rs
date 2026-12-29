@@ -1771,6 +1771,10 @@ impl App {
                 if let (Some(p), Some((id, _))) = (j.get("place").and_then(|v| v.as_u64()), self.git_here()) {
                     self.git_place(id, (p as usize).min(2));
                 }
+                // "only": the graph shows this branch, "" = all.
+                if let (Some(b), Some((id, _))) = (j.get("only").and_then(|v| v.as_str()), self.git_here()) {
+                    self.git_only(id, Some(b.to_string()).filter(|b| !b.is_empty()));
+                }
                 self.git_state()
             }
             // Draws now. Windows never asks a window on the tests' hidden desktop to draw.

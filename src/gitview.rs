@@ -108,6 +108,8 @@ pub enum Hit {
     Repo(usize),
     MoreRepos,
     Branches,
+    /// Which branches the graph shows.
+    Which,
     Search,
     Fetch,
     Pull,
@@ -147,6 +149,7 @@ impl Hit {
             Repo(i) => (1, i),
             MoreRepos => (2, 0),
             Branches => (3, 0),
+            Which => (32, 0),
             Search => (4, 0),
             Fetch => (5, 0),
             Pull => (6, 0),
@@ -182,6 +185,8 @@ impl Hit {
     /// Words for the small buttons that have only an icon.
     fn tip(self) -> &'static str {
         match self {
+            Hit::Branches => "Switch to another branch",
+            Hit::Which => "Which branches the graph shows",
             Hit::Search => "Find a commit",
             Hit::Fetch => "Look for news on the server",
             Hit::Copy => "Copy the commit's id",
@@ -201,6 +206,8 @@ impl Hit {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Repo(usize),
+    /// The graph shows this branch only, or all.
+    Only(Option<String>),
     Do(Do),
     /// Name a new branch, that starts at this commit.
     Name(Option<String>),
@@ -272,6 +279,8 @@ pub struct GitView {
     /// Which commit goes to which: row, row of the parent (or none on the page), lane, colour, mine.
     edges: Vec<(usize, Option<usize>, usize, usize, bool)>,
     lanes: usize,
+    /// The graph shows only this branch. None: all.
+    only: Option<String>,
     /// Read this many commits.
     pages: usize,
     error: Option<String>,
@@ -453,12 +462,12 @@ impl App {
     fn git_read(&mut self, id: u64) {
         let Some(v) = self.gitv_mut(id) else { return };
         let Some(root) = v.repo().map(|r| r.path.clone()) else { return };
-        let n = v.pages.max(1) * git::PAGE;
+        let (n, only) = (v.pages.max(1) * git::PAGE, v.only.clone());
         v.reading = true;
         v.looked = Some(Instant::now());
         self.git_job(id, move |say| {
             let t = Instant::now();
-            let s = git::read_state(&root, n).map(Box::new);
+            let s = git::read_state(&root, n, only.as_deref()).map(Box::new);
             say(News::State(root, s, t.elapsed()));
         });
     }
@@ -480,7 +489,7 @@ impl App {
             }
             let Some(root) = v.repo().map(|r| r.path.clone()) else { continue };
             let print = v.state.as_ref().map(|s| s.print.clone());
-            let n = v.pages.max(1) * git::PAGE;
+            let (n, only) = (v.pages.max(1) * git::PAGE, v.only.clone());
             let others: Vec<PathBuf> = if v.looked_all.is_none_or(|t| t.elapsed() > LOOK_ALL) {
                 v.looked_all = Some(Instant::now());
                 v.repos.iter().map(|r| r.path.clone()).filter(|p| *p != root).collect()
@@ -494,11 +503,11 @@ impl App {
                     if let Ok(h) = git::read_head(&root, true) {
                         say(News::Same(root, h, t.elapsed()));
                     } else {
-                        let s = git::read_state(&root, n).map(Box::new);
+                        let s = git::read_state(&root, n, only.as_deref()).map(Box::new);
                         say(News::State(root, s, t.elapsed()));
                     }
                 } else {
-                    let s = git::read_state(&root, n).map(Box::new);
+                    let s = git::read_state(&root, n, only.as_deref()).map(Box::new);
                     say(News::State(root, s, t.elapsed()));
                 }
                 for p in others {
@@ -545,7 +554,13 @@ impl App {
                 }
                 (v.reading, v.took) = (false, took);
                 match s {
-                    Ok(s) => v.set_state(*s),
+                    // Asked before you picked another branch.
+                    Ok(s) if s.only.is_some() && s.only != v.only => self.git_read(id),
+                    Ok(s) => {
+                        // Without it here: that branch is gone.
+                        v.only = s.only.clone();
+                        v.set_state(*s);
+                    }
                     Err(e) => v.error = Some(e),
                 }
                 true
@@ -642,6 +657,7 @@ impl App {
         }
         v.cur = i;
         v.pages = 1;
+        v.only = None;
         (v.state, v.open, v.name, v.error) = (None, None, None, None);
         (v.list, v.rows, v.edges) = (Vec::new(), Vec::new(), Vec::new());
         (v.searching, v.typing) = (false, Typing::Graph);
@@ -777,9 +793,19 @@ impl App {
                 self.git_menu(id, items);
             }
             Hit::Branches => {
-                let list = v.state.iter().flat_map(|s| s.branches.iter()).filter(|b| !b.here).take(30);
+                let list = v.state.iter().flat_map(|s| s.branches.iter()).filter(|b| !b.here).take(200);
                 let mut items: Vec<(Pick, String)> = list.map(|b| (Pick::Do(Do::Switch(b.clone())), if b.remote { format!("{}\tserver", b.name) } else { b.name.clone() })).collect();
                 items.push((Pick::Name(None), "New branch…".into()));
+                self.git_menu(id, items);
+            }
+            Hit::Which => {
+                let Some(s) = &v.state else { return };
+                let mut items = vec![(Pick::Only(None), format!("All branches{}", if v.only.is_none() { "\tshown" } else { "" }))];
+                // The one you are on stands first in the list.
+                items.extend(s.branches.iter().take(200).map(|b| {
+                    let note = if v.only.as_ref() == Some(&b.name) { "\tshown" } else if b.remote { "\tserver" } else { "" };
+                    (Pick::Only(Some(b.name.clone())), format!("Only {}{note}", b.name))
+                }));
                 self.git_menu(id, items);
             }
             Hit::Search => {
@@ -897,7 +923,10 @@ impl App {
     }
 
     fn git_menu(&mut self, id: u64, items: Vec<(Pick, String)>) {
-        let (x, y) = self.ui.mouse;
+        // Under the button that opens it, or where the mouse is.
+        let (mx, my) = self.ui.mouse;
+        let button = self.gitv(id).and_then(|v| v.hits.iter().find(|h| matches!(h.1, Hit::Branches | Hit::Which | Hit::MoreRepos) && h.0.contains(mx, my)).map(|h| h.0));
+        let (x, y) = button.map_or((mx, my), |b| (b.x, b.bottom() + self.s(4.0)));
         let (x, y) = self.to_screen(x, y);
         let lines = items.iter().enumerate().map(|(i, l)| (i as u32 + 1, l.1.clone())).collect();
         self.ui.git_picks = items.into_iter().map(|i| i.0).collect();
@@ -909,6 +938,7 @@ impl App {
         match p {
             Pick::Repo(i) => self.git_show_repo(id, i),
             Pick::Do(d) => self.git_do(id, Hit::Branches, d),
+            Pick::Only(b) => self.git_only(id, b),
             Pick::Name(at) => self.git_name(id, at),
             Pick::Copy(t) => win::set_clipboard_text(self.hwnd, &t),
             Pick::Drop(s) => self.git_ask_first(id, Question::stop(I_BOX, "Delete these changes?", "They were put aside and are in no commit. They cannot be brought back.", "Delete"), Do::DropStash(s)),
@@ -917,6 +947,15 @@ impl App {
                 self.git_ask_first(id, Question::stop(I_BRANCH, format!("Delete the branch {b}?"), text, "Delete"), Do::DeleteBranch(b))
             }
         }
+        self.invalidate();
+    }
+
+    /// The graph shows only this branch, or all.
+    pub fn git_only(&mut self, id: u64, b: Option<String>) {
+        let Some(v) = self.gitv_mut(id) else { return };
+        (v.only, v.pages, v.open) = (b, 1, None);
+        v.scroll[0] = Glide::default();
+        self.git_read(id);
         self.invalidate();
     }
 
@@ -1216,7 +1255,7 @@ impl App {
             "ok": true, "open": true, "pane": id, "tab": self.tab_of(id).map(|t| t + 1), "alone": self.ui.panes.len() == 1, "rect": self.ui.panes.iter().find(|p| p.0 == id).map(|p| r(&p.1)),
             "repos": v.repos.iter().map(|x| json!({"name": x.name, "kind": format!("{:?}", x.kind), "head": v.heads.get(&x.path).map(|h| json!([h.branch, h.files.len(), h.ahead, h.behind]))})).collect::<Vec<_>>(),
             "repo": v.repo().map(|x| x.name.clone()), "branch": v.state.as_ref().map(|s| s.head.branch.clone()), "error": v.error,
-            "me": v.state.as_ref().map(|s| s.me.0.clone()), "halfway": v.state.as_ref().and_then(|s| s.halfway),
+            "me": v.state.as_ref().map(|s| s.me.0.clone()), "halfway": v.state.as_ref().and_then(|s| s.halfway), "only": v.only,
             "files": v.files().iter().map(|f| json!([f.letter().to_string(), f.path, !v.off.contains(&f.path)])).collect::<Vec<_>>(),
             "commits": v.list.iter().zip(&v.rows).take(60).map(|(c, w)| json!([c.words, w.lane, w.color, w.mine, c.refs.iter().map(ref_name).collect::<Vec<_>>()])).collect::<Vec<_>>(),
             "branches": v.state.iter().flat_map(|s| s.branches.iter()).map(|b| json!([b.name, b.here, b.remote])).collect::<Vec<_>>(),
@@ -1556,8 +1595,8 @@ impl App {
                 end -= px(42.0);
             }
             // The branch you are on, with the light of its line.
-            let color = v.rows.iter().find(|r| r.mine).map_or(0, |r| r.color);
-            let room = end - t.x - px(42.0);
+            let color = v.rows.iter().find(|r| r.mine).map_or(!matches!(st.head.branch.as_str(), "main" | "master") as usize, |r| r.color);
+            let room = end - t.x - px(82.0);
             let bw = (g.measure(&st.head.branch, &g.ui_bold) + 52.0 * s).min(room).max(px(60.0)).round();
             let b = Rect::new(t.x, t.y, bw, t.h);
             glass(g, b, 10.0 * s, 0.06 + 0.05 * p.lit(Hit::Branches), 0.10);
@@ -1571,7 +1610,32 @@ impl App {
             g.text(&st.head.branch, &g.ui_bold, Rect::new(b.x + px(28.0), b.y, b.w - px(48.0), b.h), HEAD_TEXT);
             g.text(I_OPEN, &g.icons_small, Rect::new(b.right() - px(21.0), b.y, px(12.0), b.h), QUIET);
             p.hits.push((b, Hit::Branches));
-            let sx = b.right() + px(8.0);
+            let mut sx = b.right() + px(8.0);
+            // Which branches the graph shows. In a narrow page only its icon.
+            if !v.searching {
+                let words = v.only.as_ref().map_or("All branches".to_string(), |b| format!("Only {b}"));
+                let free = end - sx - px(44.0);
+                let on = v.only.is_some();
+                if free >= px(118.0) {
+                    let w = (g.measure(&words, &g.ui) + 58.0 * s).min(free).min(px(230.0)).round();
+                    let r = Rect::new(sx, t.y, w, t.h);
+                    let f = p.lit(Hit::Which);
+                    if on {
+                        glass(g, r, 10.0 * s, 0.06 + 0.05 * f, 0.10);
+                    } else {
+                        g.round(r, 10.0 * s, WHITE, 0.07 * f);
+                    }
+                    let ink = SOFT.mix(HEAD_TEXT, f.max(if on { 0.8 } else { 0.0 }));
+                    g.text(I_BRANCH, &g.icons, Rect::new(r.x + px(10.0), r.y, px(14.0), r.h), ink);
+                    g.text(&words, &g.ui, Rect::new(r.x + px(31.0), r.y, r.w - px(53.0), r.h), ink);
+                    g.text(I_OPEN, &g.icons_small, Rect::new(r.right() - px(21.0), r.y, px(12.0), r.h), QUIET);
+                    p.hits.push((r, Hit::Which));
+                    sx = r.right() + px(6.0);
+                } else if free >= px(30.0) {
+                    p.icon(Hit::Which, I_BRANCH, Rect::new(sx, t.y, px(34.0), t.h), if on { WARM } else { SOFT });
+                    sx += px(40.0);
+                }
+            }
             if v.searching {
                 let f = Rect::new(sx, t.y, end - sx - px(2.0), t.h);
                 g.round(f, 10.0 * s, Rgb::hex(0x0B0D10), 0.75);

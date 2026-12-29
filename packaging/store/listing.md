@@ -30,6 +30,11 @@ The answers in a chat come live from an AI (Claude) that runs in Claude Code. Th
 
 A light terminal for Claude Code on Windows. Every chat in one window, sorted by project.
 
+## What's new (0.1.4)
+
+- Git: show all branches in the graph, or only one.
+- Fixed: code at the very start of an answer had no box and no Copy button.
+
 ## What's new (0.1.3)
 
 - Git: a graph of your commits, commit, push, pull and branches, for every repo in the folder.

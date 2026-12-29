@@ -136,6 +136,8 @@ pub struct Branch {
 pub struct State {
     pub head: Head,
     pub commits: Vec<Commit>,
+    /// Only the commits of this branch. None: of all branches.
+    pub only: Option<String>,
     /// There are older commits than these.
     pub more: bool,
     pub branches: Vec<Branch>,
@@ -359,12 +361,16 @@ fn read_log(out: &str) -> Vec<Commit> {
 }
 
 /// Commits, branches, stashes: what only changes with a commit or a branch. `n`: commits at most.
-pub fn read_state(root: &Path, n: usize) -> Result<State, String> {
+/// `only`: of this branch; all of them when it is gone.
+pub fn read_state(root: &Path, n: usize, only: Option<&str>) -> Result<State, String> {
     let head = read_head(root, true)?;
     let mut s = State { print: print_of(root), ..State::default() };
     let max = format!("--max-count={}", n + 1);
     // Without a commit there is no HEAD, and this says nothing.
-    let log = look(root, &["log", "--branches", "--remotes", "--tags", "HEAD", "--date-order", "--decorate=full", &max, "--format=%x1e%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s"]);
+    let log = |which: &[&str]| look(root, &[&["log"], which, &["--date-order", "--decorate=full", &max, "--format=%x1e%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s", "--"]].concat());
+    let one = only.filter(|b| !b.starts_with('-')).and_then(|b| log(&[b]));
+    s.only = only.filter(|_| one.is_some()).map(String::from);
+    let log = one.or_else(|| log(&["--branches", "--remotes", "--tags", "HEAD"]));
     s.commits = read_log(&log.unwrap_or_default());
     s.more = s.commits.len() > n;
     s.commits.truncate(n);
@@ -829,7 +835,7 @@ mod tests {
         // From inside a repo: that one.
         std::fs::create_dir_all(web.join("src")).unwrap();
         assert_eq!(find_repos(&web.join("src"))[0].path, web);
-        let read = |d: &Path| read_state(d, 50).unwrap();
+        let read = |d: &Path| read_state(d, 50, None).unwrap();
         assert_eq!((read(&web).me.0, read(&api).me.0), ("Mira".into(), "Jon".into()));
         assert_eq!((read(&web).commits.len(), read(&web).head.branch), (0, "main".into()));
 
@@ -860,6 +866,10 @@ mod tests {
         assert!(matches!(&s.commits[0].refs[..], [Ref::Here(b)] if b == "fix/x"));
         let main = s.branches.iter().find(|b| b.name == "main").unwrap().clone();
         assert!(main.merged && s.branches[0].here);
+        // One branch alone, one from a server, and one that does not exist: all of them then.
+        let only = |b: &str| { let s = read_state(&web, 50, Some(b)).unwrap(); (s.commits.len(), s.only) };
+        assert_eq!([only("main"), only("origin/main"), only("fix/x")], [(2, Some("main".into())), (2, Some("origin/main".into())), (3, Some("fix/x".into()))]);
+        assert_eq!([only("gone"), only("--all")], [(3, None), (3, None)]);
         run(&web, &Do::Switch(main.clone())).unwrap();
         assert!(run(&web, &Do::DeleteBranch("fix/x".into())).unwrap_err().contains("nowhere else"));
 

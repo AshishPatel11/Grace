@@ -42,7 +42,7 @@ Microsoft Store as "Grace Terminal".
    cargo test -j 4
    ```
 
-   All 247 unit tests must pass. The window tests: `python tests/window/run_all.py`.
+   All 248 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.

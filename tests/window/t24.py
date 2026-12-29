@@ -100,6 +100,11 @@ try:
     i = next(i for i, b in enumerate(G()["branches"]) if b[0] == "main"); click(f"Branch({i})"); g = wait(lambda: (g := G())["branch"] == "main" and not g["busy"] and g); check("a click switches", g and git(web, "branch", "--show-current") == "main"); check("the light goes to main", {c[0]: c for c in g["commits"]}["Wait longer between webhook retries"][3] and not {c[0]: c for c in g["commits"]}["Only allow pages of this site"][3], g["commits"])
     key(0x46, ctrl=True); typ("jon"); check("search finds a person", [c[0] for c in G()["commits"]] == ["Show who changed an order"], G()["commits"]); key(ESC); check("Esc ends it", len(G()["commits"]) > 5)
 
+    # ---- which branches the graph shows
+    everything = len(G()["commits"]); click("Which"); check("the menu of branches", wait(lambda: s(cmd="menu").get("open", True))); key(ESC); frame(.4)
+    s(cmd="git", only="fix/webhooks"); g = wait(lambda: (g := G())["only"] == "fix/webhooks" and not g["busy"] and len(g["commits"]) < everything and g); check("only one branch", g and g["commits"][0][0] == "Send a webhook only once" and not any(c[0].startswith("Only allow") for c in g["commits"]), G()["commits"])
+    s(cmd="git", only="origin/main"); check("one from the server", wait(lambda: (g := G())["only"] == "origin/main" and not g["busy"] and g["commits"][0][0].startswith("Wait longer")), G()["commits"][:2]); s(cmd="git", only="not-there"); check("one that is gone: all again", wait(lambda: G()["only"] is None and len(G()["commits"]) == everything), G()["only"]); idle()
+
     # ---- both sides have news
     other = BASE / "other"; git(BASE, "clone", "-q", str(server), "other"); [git(other, "config", k, v) for k, v in (("user.name", "Jon"), ("user.email", "j@h.example"), ("commit.gpgsign", "false"), ("core.autocrlf", "false"))]
     put(other, "app.ts", "theirs\n", "Theirs", "Jon"); git(other, "push", "-q"); put(web, "app.ts", "ours\n", "Ours")
