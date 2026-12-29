@@ -88,6 +88,14 @@ pub fn special(vk: u16, shift: bool, ctrl: bool, alt: bool, app_cursor: bool) ->
         _ => return None,
     })
 }
+/// The letter or sign on a key (small letters), as this keyboard has it.
+pub fn key_letter(vk: u16) -> Option<char> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_CHAR};
+    // The highest bit says that it is an accent that waits for its letter.
+    let c = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_CHAR) } & 0x7FFF_FFFF;
+    char::from_u32(c).filter(|c| !c.is_control()).map(|c| c.to_ascii_lowercase())
+}
+
 /// The key above Tab: ` on an English keyboard, another letter on others, so ask Windows.
 pub fn key_over_tab() -> u16 {
     use windows::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VSC_TO_VK};

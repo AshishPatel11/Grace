@@ -265,6 +265,13 @@ impl App {
         if self.gfx.ensure_target(self.hwnd).is_err() {
             return;
         }
+        // Windows can say "your size changed" while Grace is in the middle of something, and then
+        // nobody hears it. A picture of the old size would be stretched over the window.
+        let (w, h) = self.client();
+        if self.gfx.target_size().is_some_and(|t| t != (w as u32, h as u32)) && w >= 1.0 && h >= 1.0 {
+            self.gfx.resize(w as u32, h as u32);
+            self.relayout();
+        }
         // Time our drawing work only (not the wait for the screen refresh).
         let t0 = std::time::Instant::now();
         self.layout_bar();
@@ -298,6 +305,7 @@ impl App {
         }
         self.paint_boxes();
         self.paint_toolbars();
+        self.paint_vim();
         for d in &self.ui.dividers {
             let hot = matches!(&self.ui.drag, Drag::Divider(x) if x.path == d.path) || d.rect.inset(-self.s(3.0)).contains(self.ui.mouse.0, self.ui.mouse.1);
             let c = if hot { ACCENT.mix(BG, 0.35) } else { BORDER };
@@ -331,6 +339,8 @@ impl App {
         self.paint_menu();
         self.paint_share_card();
         self.paint_modal();
+        self.paint_vim_card();
+        self.paint_asks();
         self.schedule_blink();
         self.frame_us.push_back(t0.elapsed().as_micros() as u64);
         if self.frame_us.len() > 120 {
@@ -386,6 +396,9 @@ impl App {
             _ => None,
         };
         let (cell_w, cell_h) = (self.gfx.cell_w, self.gfx.cell_h);
+        // Reading with Vim keys (vim.rs): the cursor is drawn at (row, column).
+        let reads = focused && self.vim_reads();
+        let mut read_at = None;
         let mut snap = {
             let mut t = term.lock();
             let waited = t_wait.elapsed().as_micros() as u64;
@@ -433,10 +446,30 @@ impl App {
                 (end.saturating_sub(3)..end).find(|&r| bar(r)).unwrap_or(end).max(1)
             });
             let mut hide_sel = false;
-            if full && (t.selection.is_some() || p.selmem.active()) {
-                let end = p.chat_bottom.unwrap_or(lines).min(lines);
-                let hashes: Vec<Option<u64>> =
-                    rows.iter().map(|(h, _, c)| (!c.iter().all(|x| x.c == ' ' && x.bg == BG)).then_some(*h)).collect();
+            let end = p.chat_bottom.unwrap_or(lines).min(lines);
+            let selected = full && (t.selection.is_some() || p.selmem.active());
+            let hashes: Vec<Option<u64>> = if selected || (full && reads) {
+                rows.iter().map(|(h, _, c)| (!c.iter().all(|x| x.c == ' ' && x.bg == BG)).then_some(*h)).collect()
+            } else {
+                Vec::new()
+            };
+            let mut vim_end = None;
+            if reads {
+                let r = self.ui.vim.reader(id, &mut *t, p.chat_bottom);
+                if t.mode().contains(TermMode::ALT_SCREEN) {
+                    if full {
+                        r.follow(&hashes, end);
+                    }
+                    read_at = Some(r.at());
+                    vim_end = r.visual.map(|_| (r.at().0, r.at().1, Side::Right));
+                } else {
+                    let c = t.vi_mode_cursor.point;
+                    read_at = usize::try_from(c.line.0 + off).ok().map(|row| (row, c.column.0));
+                }
+            } else {
+                self.ui.vim.lost(id);
+            }
+            if selected {
                 let texts: Vec<Vec<char>> = rows
                     .iter()
                     .map(|(_, _, c)| c.iter().map(|x| if x.flags.contains(Flags::WIDE_CHAR_SPACER) { '\0' } else { x.c }).collect())
@@ -456,6 +489,7 @@ impl App {
                         (rf as usize, col, side)
                     }
                 });
+                let drag = drag.or(vim_end);
                 let cur = t.selection.clone();
                 let range = cur.as_ref().and_then(|s| s.to_range(&*t)).map(|r| (r.start, r.end));
                 let screen = crate::selmem::Screen { hashes: &hashes, cells: &texts, end };
@@ -636,7 +670,20 @@ impl App {
         }
         let crow = cursor.point.line.0 + off;
         let boxed = self.box_takes_keys() == Some(id);
-        if !boxed && cursor.shape != CursorShape::Hidden && crow >= 0 && (crow as usize) < lines {
+        if let Some((row, col)) = read_at.filter(|(r, c)| *r < lines && *c < snap.cols) {
+            // Reading: a copper block. It does not blink, and the program's own cursor rests.
+            let cell = &snap.rows[row].2[col];
+            let wide = if cell.flags.contains(Flags::WIDE_CHAR) { 2.0 } else { 1.0 };
+            let (x, y) = (ox + col as f32 * cw, oy + row as f32 * ch);
+            if self.focused {
+                g.fill(Rect::new(x, y, cw * wide, ch), ACCENT);
+                if let Some(l) = g.make_layout(&wstr(&cell.c.to_string()), 0, false, false).filter(|_| cell.c != ' ') {
+                    g.draw_layout(&l, x, y, BG);
+                }
+            } else {
+                g.outline(Rect::new(x, y, cw * wide, ch), 0.0, ACCENT.mix(BG, 0.4), 1.0);
+            }
+        } else if !boxed && cursor.shape != CursorShape::Hidden && crow >= 0 && (crow as usize) < lines {
             let x = ox + cursor.point.column.0 as f32 * cw;
             let y = oy + crow as f32 * ch;
             let wide = if snap.cursor_wide && guessed.is_none() { 2.0 } else { 1.0 };

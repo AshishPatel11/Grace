@@ -1,6 +1,6 @@
 # Handoff
 
-For the agent (or person) who goes on with this work on another PC. State: 2026-12-24, branch
+For the agent (or person) who goes on with this work on another PC. State: 2026-12-29, branch
 `claude-harness`. `main` does not have this work yet.
 
 - What Grace does: [README](../README.md) and [guide](GUIDE.md)
@@ -10,7 +10,8 @@ For the agent (or person) who goes on with this work on another PC. State: 2026-
 
 ## Where we are
 
-Grace is being made ready for everybody: free, open source, MIT.
+Grace is out for everybody: free, open source, MIT. Release 0.1.0 is on GitHub, and 0.1.1 is in the
+Microsoft Store as "Grace Terminal".
 
 | Part | State |
 |---|---|
@@ -20,9 +21,13 @@ Grace is being made ready for everybody: free, open source, MIT.
 | MIT licence, licences of others, privacy, security, contributing | Done |
 | New logo: the ring (`assets/logo/`) | Done |
 | Test build on GitHub (`test.yml`) | Works |
-| Release build on GitHub (`release.yml`) | Written, not tried yet: it needs a version tag |
+| Release build on GitHub (`release.yml`) | Works: a version tag makes a draft release |
+| Ctrl+V pastes files copied in Explorer | Done, window test t19 |
+| Grace's own question boxes instead of Windows' (`src/dialog.rs`) | Done, t20 |
+| The maximize button made the text blurry | Fixed, t21 |
+| Vim keys (`src/vim*.rs`, `src/filevim.rs`; how they fit together is at the top of `src/vim.rs`) | Done, t22. Not tried yet with the real Claude on the screen |
 | Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` (`src/sleep.rs`) | Done, window tests. How it came out: `docs/sleep-options/built/` |
-| Website | Done apart from its open points, not online |
+| Website | Online |
 
 ## Start on the other PC
 
@@ -35,7 +40,7 @@ Grace is being made ready for everybody: free, open source, MIT.
    cargo test -j 4
    ```
 
-   All 190 unit tests must pass. The window tests: `python tests/window/run_all.py`.
+   All 233 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.
@@ -50,10 +55,12 @@ Accounts and chats do not come along. The user adds the accounts there and signs
 2. **Look at two moments by eye:** the last question of a sleeping chat that arrives a little late (it glides
    in), and the fade when a chat wakes.
 3. **A picture for the README:** `docs/images/grace.png`, with example names only.
-4. **Try it on a clean PC:** Windows 10, a Windows user without Claude Code, a real download of the speech model.
-5. **First release** ([how](DEVELOPING.md#a-release)). Only when the user says so. Before it: merge into `main`,
-   and switch on private vulnerability reporting on GitHub. After it: apply to SignPath Foundation, which
-   signs open-source programs for free. Until then Windows warns about the file.
+4. **Windows 10:** one person tried it and it worked. The Store package allows it from version 2004. Not sure yet:
+   scrolling with the mouse wheel in Claude's full-screen view, because the console of Windows 10 may not pass on
+   that the program wants the mouse. If it fails there, ship Microsoft's newer `conpty.dll` with Grace.
+   **Try it on a clean PC, too:** a Windows user without Claude Code, a real download of the speech model.
+5. **The next release** ([how](DEVELOPING.md#a-release)). Only when the user says so. Later: apply to SignPath
+   Foundation, which signs open-source programs for free. Until then Windows warns about the file.
 
 ## Promises to the user
 

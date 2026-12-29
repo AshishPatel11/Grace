@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOWPLACEMENT,
 };
 
+use crate::dialog::Question;
 use crate::config::{self, Config, SavedNode, SavedPane, SavedSession, SavedTab};
 use crate::images::{self, Paste};
 use crate::input::*;
@@ -34,6 +35,16 @@ pub const BAR_H: f32 = 40.0;
 pub const PAD_X: f32 = 14.0;
 pub const PAD_Y: f32 = 10.0;
 pub const GAP: f32 = 5.0;
+/// The icon of a question about closing something.
+pub const I_CLOSE: &str = "\u{E8BB}";
+
+/// A tab's name in a question: long ones are cut.
+fn short(name: &str) -> String {
+    match name.char_indices().nth(60) {
+        Some((i, _)) => format!("{}…", name[..i].trim_end()),
+        None => name.to_string(),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alert {
@@ -220,6 +231,10 @@ pub struct Ui {
     pub diff: Option<crate::diffview::DiffView>,
     /// Chrome's lines in an account's menu, and its set-up note (chrome.rs).
     pub chrome: crate::chrome::ChromeUi,
+    /// Vim keys (vim.rs).
+    pub vim: crate::vim::VimUi,
+    /// Questions with buttons (dialog.rs).
+    pub asks: crate::dialog::Asks,
     /// The card of a shared port (sharecard.rs).
     pub share: crate::sharecard::ShareUi,
     /// The Copy button just clicked (shows "Copied" for a moment).
@@ -248,10 +263,11 @@ const JOIN_DOWN: u32 = 2000;
 /// In the ⌄ menu.
 pub const SETTINGS: u32 = 104;
 pub const RELOAD: u32 = 105;
+pub const VIM: u32 = 106;
+pub const VIM_KEYS: u32 = 107;
 
 pub enum Deferred {
     Menu { items: Vec<(u32, String)>, x: i32, y: i32, ctx: MenuCtx },
-    Confirm { text: String, then: Confirmed },
     /// Windows' folder picker, then Claude opens in the chosen folder.
     PickFolder { start: Option<String> },
 }
@@ -272,6 +288,8 @@ pub enum MenuCtx {
     Port(u64, u16),
 }
 
+/// What happens when a question (dialog.rs) is answered with yes.
+#[derive(PartialEq)]
 pub enum Confirmed {
     ClosePane(u64),
     CloseTab(u64),
@@ -612,6 +630,7 @@ impl App {
             chat.is_some() && chat == p.agreed.as_ref()
         };
         let with_status = self.with_status(&cmd);
+        let vim = self.cfg.vim && with_status != cmd;
         let res = spawn(SpawnArgs {
             pane: id,
             account: &account,
@@ -631,6 +650,7 @@ impl App {
             Ok((live, slot)) => {
                 let pid = live.pid;
                 p.live = Some(live);
+                p.predict.vim = vim;
                 p.slot = Some(slot);
                 p.resumed = p.dormant.take().filter(|d| d.claude_session.is_some());
                 p.exited = false;
@@ -826,10 +846,8 @@ impl App {
 
     pub fn close_pane(&mut self, id: u64, ask: bool) {
         if ask && self.panes.get(&id).and_then(|p| p.claude_status()) == Some("busy") {
-            self.pending.push(Deferred::Confirm {
-                text: "Claude is still working in this pane. Close it anyway?".into(),
-                then: Confirmed::ClosePane(id),
-            });
+            let text = "Claude is still working in it. Closing it stops that work.\n\nThe chat is kept: Ctrl+Shift+P finds it again.";
+            self.ask(Question::stop(I_CLOSE, "Close this pane?", text, "Close pane"), Confirmed::ClosePane(id));
             return;
         }
         let Some(ti) = self.tab_of(id) else { return };
@@ -852,10 +870,9 @@ impl App {
         }
         let leaves = self.tabs[idx].root.leaves();
         if ask && leaves.iter().any(|id| self.panes.get(id).and_then(|p| p.claude_status()) == Some("busy")) {
-            self.pending.push(Deferred::Confirm {
-                text: "Claude is still working in this tab. Close it anyway?".into(),
-                then: Confirmed::CloseTab(self.tabs[idx].id),
-            });
+            let text = "Claude is still working in this tab. Closing it stops that work.\n\nThe chat is kept: Ctrl+Shift+P finds it again.";
+            let title = format!("Close “{}”?", short(&self.tab_title(idx)));
+            self.ask(Question::stop(I_CLOSE, title, text, "Close tab"), Confirmed::CloseTab(self.tabs[idx].id));
             return;
         }
         for id in leaves {
@@ -954,12 +971,8 @@ impl App {
         }
         let other = self.panes.get(&id).and_then(|p| p.dormant.as_ref()).and_then(|d| d.elsewhere);
         if let Some(pid) = other.filter(|pid| procmon::alive(*pid)) {
-            self.pending.push(Deferred::Confirm {
-                text: format!(
-                    "This chat is still open in another window (process {pid}).\n\nClose it there first. If you resume it here too, two copies of the same chat run at once.\n\nResume here anyway?"
-                ),
-                then: Confirmed::ResumeAnyway(id),
-            });
+            let text = format!("Close it there first (process {pid}). If you resume it here too, two copies of the same chat run at once.");
+            self.ask(Question::new(crate::sharecard::I_WARN, "This chat is open in another window", &text, "Resume here anyway"), Confirmed::ResumeAnyway(id));
             return;
         }
         if self.panes.get(&id).is_some_and(|p| p.dormant.is_some()) {
@@ -1300,6 +1313,7 @@ impl App {
         for p in self.panes.values_mut() {
             p.cache.clear();
         }
+        self.asks_again();
         self.relayout();
         self.invalidate();
     }
@@ -1660,6 +1674,12 @@ impl App {
                     live.write(text.into_bytes());
                     return json!({"ok": true});
                 }
+                // Like Ctrl+V with this text: a shell asks before several lines (tests).
+                if crate::dev() && j.get("ask").is_some() {
+                    self.activate(ti);
+                    self.paste_text(pid, text, true);
+                    return json!({"ok": true});
+                }
                 let image = j.get("image").and_then(|v| v.as_bool()).unwrap_or(false);
                 let submit = j.get("submit").and_then(|v| v.as_bool()).unwrap_or(false);
                 let tx = live.tx.clone();
@@ -1705,6 +1725,12 @@ impl App {
                 json!({"ok": true})
             }
             "box" => self.box_state(),
+            "vim" => self.vim_state(),
+            // Draws now. Windows never asks a window on the tests' hidden desktop to draw.
+            "frame" if crate::dev() => {
+                self.paint();
+                json!({"ok": true})
+            }
             // Show a file in Grace (`grace <file>` sends this), and what its pane shows.
             "open_file" => {
                 let path = j.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1808,6 +1834,14 @@ impl App {
             "chrome" if crate::dev() => self.chrome_ipc(j),
             // The open menu (tests): its cards, lines and what is selected.
             "menu" if crate::dev() => self.menu_state(),
+            // The window, and the picture Grace draws for it: they must have the same size.
+            "sizes" if crate::dev() => {
+                let (w, h) = self.client();
+                let cols: Vec<_> = self.ui.panes.iter().filter_map(|(id, r)| Some((self.panes.get(id)?.cols, r.w, self.gfx.cell_w))).collect();
+                json!({"ok": true, "window": [w, h], "picture": self.gfx.target_size(), "maximized": crate::titlebar::maximized(self.hwnd), "panes": cols})
+            }
+            // The question that is open now.
+            "ask" if crate::dev() => self.ask_state(),
             // {"cmd":"menu_open","menu":"folder","tab":2}: the menu of the folder button.
             "menu_open" if crate::dev() => {
                 let Some(ti) = self.tab_arg(j) else { return json!({"ok": false, "error": "no such tab"}) };
@@ -2091,6 +2125,13 @@ impl App {
         }
     }
 
+    /// The window has a question: show it, also when it is only a button in the taskbar.
+    pub fn bring_up(&self) {
+        if !crate::dev() {
+            self.on_tray_focus_only();
+        }
+    }
+
     fn on_tray_focus_only(&self) {
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::*;
@@ -2149,6 +2190,9 @@ impl App {
         // A key pressed while Right Alt is held for talking: it is a shortcut (AltGr+E = é),
         // so stop listening and type nothing.
         self.voice_hold_cancel();
+        if self.ask_key(vk, ctrl, shift, alt) {
+            return true;
+        }
         // A picture opened big: ←/→ show the other pictures of its album, any other key
         // closes it (and does nothing else). (A key we use is not turned into a typed
         // letter, so nothing else reaches Claude.)
@@ -2166,6 +2210,9 @@ impl App {
         // A menu, the "find an old chat" box and the diff viewer take the keys while open.
         if self.menu_key(vk, ctrl, shift, alt) {
             return true;
+        }
+        if let Some(used) = self.vim_card_key(vk, ctrl, shift, alt) {
+            return used;
         }
         if self.share_card_open() && self.share_card_key(vk, ctrl && !alt, shift) {
             return true;
@@ -2208,6 +2255,7 @@ impl App {
                     self.invalidate();
                     return true;
                 }
+                VK_RETURN if self.vim_found() => return true,
                 VK_RETURN => {
                     self.search_step(!shift);
                     return true;
@@ -2232,6 +2280,10 @@ impl App {
             }
         }
 
+        // Vim keys for an open file, and to read a chat (vim.rs).
+        if let Some(used) = self.vim_key(vk, ctrl, shift, alt) {
+            return used;
+        }
         // Ctrl+P: open a file. Full-screen programs like vim keep the key.
         if ctrl && !shift && !alt && vk == 0x50 && self.find_file_wants_key() {
             self.open_find_file();
@@ -2393,6 +2445,9 @@ impl App {
             }
         }
 
+        if self.vim_reads() {
+            return true; // you read: nothing goes to the program
+        }
         if vk == VK_F10 && !ctrl {
             self.write_focused(b"\x1b[21~".to_vec());
             return true;
@@ -2422,7 +2477,7 @@ impl App {
         } else {
             String::from_utf16_lossy(&[ch])
         };
-        if self.chrome_note_open() || self.name_box_char(&s) || self.finder_char(&s) || self.find_file_char(&s) {
+        if self.asking() || self.vim_card_char(&s) || self.chrome_note_open() || self.name_box_char(&s) || self.finder_char(&s) || self.find_file_char(&s) {
             return;
         }
         if let Some((_, text)) = &mut self.ui.rename {
@@ -2442,10 +2497,7 @@ impl App {
             }
             return;
         }
-        if self.focused_pane().is_some_and(|p| p.dormant.is_some()) {
-            return;
-        }
-        if self.box_char(&s, sys) {
+        if self.vim_char(&s) || self.focused_pane().is_some_and(|p| p.dormant.is_some()) || self.box_char(&s, sys) {
             return;
         }
         if sys {
@@ -2520,11 +2572,14 @@ impl App {
             format!("\x1b[200~{}\x1b[201~", t.replace('\x1b', ""))
         } else {
             if ask && self.cfg.confirm_multiline_paste && t.trim_end_matches('\r').contains('\r') {
-                let n = t.trim_end_matches('\r').matches('\r').count() + 1;
-                self.pending.push(Deferred::Confirm {
-                    text: format!("Paste {n} lines? In a shell, each line runs as a command."),
-                    then: Confirmed::Paste(id, text),
-                });
+                let lines: Vec<&str> = t.trim_end_matches('\r').split('\r').collect();
+                let show = if lines.len() > 6 { 5 } else { lines.len() };
+                let mut code: Vec<String> = lines[..show].iter().map(|l| format!("\t{}", l.replace('\t', "    ").replace(char::is_control, ""))).collect();
+                if lines.len() > show {
+                    code.push(format!("\t… and {} more", lines.len() - show));
+                }
+                let words = format!("In a shell, each line runs as a command.\n\n{}", code.join("\n"));
+                self.ask(Question::new("\u{E77F}", format!("Paste {} lines?", lines.len()), &words, "Paste"), Confirmed::Paste(id, text));
                 return;
             }
             t
@@ -2734,6 +2789,10 @@ impl App {
         items.push((100, "Bring in chats open in other windows".into()));
         items.push((102, "Find an old chat…\tCtrl+Shift+P".into()));
         items.push((103, "Open a file…\tCtrl+P".into()));
+        if self.cfg.vim {
+            items.push((VIM_KEYS, "Change the Vim keys…".into()));
+        }
+        items.push((VIM, if self.cfg.vim { "Turn off Vim keys" } else { "Turn on Vim keys" }.into()));
         items.push((SETTINGS, "Open settings\tCtrl+,".into()));
         items.push((RELOAD, "Reload settings".into()));
         let (x, y) = self.to_screen(r.x, r.bottom() + self.s(4.0));
@@ -2777,7 +2836,16 @@ impl App {
                 }
                 if cmd == RELOAD {
                     self.cfg = config::load_config();
+                    self.vim_load();
                     self.zoom(0.0);
+                    return;
+                }
+                if cmd == VIM {
+                    self.vim_switch(!self.cfg.vim);
+                    return;
+                }
+                if cmd == VIM_KEYS {
+                    self.vim_card_open();
                     return;
                 }
                 if let Some(d) = self.recent_from_menu(cmd) {
@@ -2885,10 +2953,8 @@ impl App {
             5 => self.sleep_tab(i),
             10 => {
                 if self.tab_status(i) == "busy" {
-                    self.pending.push(Deferred::Confirm {
-                        text: "Claude is working in this tab. Refresh stops that work. Refresh anyway?".into(),
-                        then: Confirmed::Refresh(self.tabs[i].id),
-                    });
+                    let text = "Claude is working in this tab. Refreshing stops that work, then Claude starts again with the same chat.";
+                    self.ask(Question::stop("\u{E72C}", "Refresh this chat?", text, "Refresh"), Confirmed::Refresh(self.tabs[i].id));
                 } else {
                     self.refresh_tab(i)
                 }
@@ -2959,10 +3025,8 @@ impl App {
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Pane(id) });
     }
 
-    pub fn after_confirm(&mut self, then: Confirmed, yes: bool) {
-        if !yes {
-            return;
-        }
+    /// A question was answered with yes.
+    pub fn after_confirm(&mut self, then: Confirmed) {
         match then {
             Confirmed::ClosePane(id) => self.close_pane(id, false),
             Confirmed::CloseTab(id) => {
@@ -3006,10 +3070,9 @@ impl App {
         }
         let busy = (0..self.tabs.len()).filter(|i| self.tab_status(*i) == "busy").count();
         if busy > 0 {
-            self.pending.push(Deferred::Confirm {
-                text: format!("Claude is still working in {busy} tab(s). Close Grace anyway?"),
-                then: Confirmed::CloseWindow,
-            });
+            let tabs = if busy == 1 { "1 tab".into() } else { format!("{busy} tabs") };
+            let text = format!("Claude is still working in {tabs}. Closing Grace stops that work.\n\nYour tabs come back when you start Grace again.");
+            self.ask(Question::stop("\u{E7E8}", "Close Grace?", &text, "Close Grace"), Confirmed::CloseWindow);
             return false;
         }
         self.quit_ok = true;
@@ -3069,7 +3132,7 @@ impl App {
     /// A press while something is open on top: it goes there. Returns true when it did.
     fn press_on_top(&mut self, x: f32, y: f32, button: u8) -> bool {
         // A picture opened big: a click anywhere closes it.
-        if self.close_modal() || self.menu_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
+        if self.ask_mouse(x, y, button, true) || self.vim_card_mouse(x, y, button) || self.close_modal() || self.menu_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
             return true;
         }
         if self.ui.finder.is_some() {
@@ -3160,6 +3223,7 @@ impl App {
         let Some((id, r)) = self.pane_at(x, y) else { return };
         self.focus_pane(id);
         if self.file_mouse_down(id, x, y, button, count, key(VK_SHIFT)) {
+            self.vim_click(id, r, x, y);
             return;
         }
         if self.panes.get(&id).is_some_and(|p| p.dormant.is_some()) {
@@ -3171,6 +3235,7 @@ impl App {
         if button != 0 {
             return;
         }
+        self.vim_click(id, r, x, y);
         // A link: Ctrl+click opens it; a click (letting go without moving) shows its menu,
         // a drag still selects text.
         if count == 1 && !key(VK_SHIFT) && x <= r.right() - self.s(12.0) {
@@ -3261,12 +3326,8 @@ impl App {
                     }
                     if t.badge.contains(x, y) && self.refresh_hint(i) {
                         let gain = procmon::fmt_bytes(self.refresh_gain(i));
-                        self.pending.push(Deferred::Confirm {
-                            text: format!("Refresh this chat?
-
-Claude restarts with the same chat (10-20 seconds) and gives back about {gain} of RAM."),
-                            then: Confirmed::Refresh(self.tabs[i].id),
-                        });
+                        let text = format!("Claude restarts with the same chat (10-20 seconds) and gives back about {gain} of RAM.");
+                        self.ask(Question::new("\u{E72C}", "Refresh this chat?", &text, "Refresh"), Confirmed::Refresh(self.tabs[i].id));
                         return;
                     }
                     let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
@@ -3420,8 +3481,8 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
             Drag::Project { .. } | Drag::SideTab { .. } | Drag::Sidebar => return,
             Drag::None => {}
         }
-        // The card of a shared port is open: only its buttons react.
-        if self.share_card_hover(x, y) {
+        // A question or the card of a shared port is open: only its buttons react.
+        if self.ask_hover(x, y) || self.vim_card_hover(x, y) || self.share_card_hover(x, y) {
             return;
         }
         // A menu is open: only its lines react.
@@ -3496,6 +3557,10 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
             let _ = ReleaseCapture();
         }
         let bit = 1 << button.min(7);
+        if self.ask_mouse(x, y, button, false) {
+            self.ui.press_used &= !bit;
+            return;
+        }
         if self.menu_mouse_up(x, y) {
             self.ui.press_used &= !bit;
             return;
@@ -3692,7 +3757,7 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
     }
 
     pub fn on_wheel(&mut self, x: f32, y: f32, delta: i16) {
-        if self.menu_wheel(x, y, delta) {
+        if self.asking() || self.vim_card_wheel(delta) || self.menu_wheel(x, y, delta) {
             return;
         }
         if self.share_card_open() || self.chrome_note_open() || self.ui.name_box.is_some() || self.finder_wheel(delta) || self.find_file_wheel(delta) || self.diff_wheel(delta) {
@@ -3717,6 +3782,12 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
         p.scroll_acc -= n as f32;
         self.ui.link = None;
         self.ui.link_cell = None;
+        self.wheel_over(id, r, x, y, n);
+        self.invalidate();
+    }
+
+    /// Turns the wheel `n` steps up over a pane: its program scrolls, or its old lines do.
+    pub(crate) fn wheel_over(&mut self, id: u64, r: Rect, x: f32, y: f32, n: i32) {
         let Some(p) = self.panes.get(&id) else { return };
         let Some(l) = &p.live else { return };
         let mode = *l.term.lock().mode();
@@ -3735,7 +3806,6 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
         } else {
             l.term.lock().scroll_display(Scroll::Delta(n));
         }
-        self.invalidate();
     }
 
     /// Ctrl+click, or "Open" in the link's menu.
@@ -3845,7 +3915,7 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
     }
 
     pub fn on_drop(&mut self, files: Vec<String>) {
-        if self.file_drop(&files) {
+        if self.asking() || self.file_drop(&files) {
             return;
         }
         let Some(id) = self.focused_id() else { return };
@@ -3870,6 +3940,9 @@ Claude restarts with the same chat (10-20 seconds) and gives back about {gain} o
 
     pub fn cursor_for(&self, x: f32, y: f32) -> u16 {
         // 0 arrow, 1 ibeam, 2 hand, 3 size-we, 4 size-ns
+        if let Some(c) = self.ask_cursor(x, y).or_else(|| self.vim_card_cursor(x, y)) {
+            return c;
+        }
         if self.menu_open() {
             return 0;
         }

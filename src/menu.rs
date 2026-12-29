@@ -49,7 +49,7 @@ const WORDS_X: f32 = 37.0;
 const EDGE: f32 = 8.0;
 const MAX_W: f32 = 380.0;
 
-const GLASS: (Rgb, Rgb) = (Rgb::hex(0x1E2129), Rgb::hex(0x191C22));
+pub const GLASS: (Rgb, Rgb) = (Rgb::hex(0x1E2129), Rgb::hex(0x191C22));
 const WHITE: Rgb = Rgb::hex(0xFFFFFF);
 const INK: Rgb = Rgb::hex(0xA9B0BE);
 const WORDS: Rgb = Rgb::hex(0xDFE3EA);
@@ -672,6 +672,7 @@ impl App {
             MenuCtx::Profiles => match id {
                 crate::app::SETTINGS => '\u{E713}',
                 crate::app::RELOAD => '\u{E72C}',
+                crate::app::VIM | crate::app::VIM_KEYS => '\u{E765}',
                 100 => '\u{E896}',
                 101 => '\u{E838}',
                 102 => '\u{E81C}',

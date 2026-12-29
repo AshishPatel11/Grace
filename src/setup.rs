@@ -17,23 +17,21 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use windows::core::{w, Interface, BOOL, HRESULT, HSTRING, PCSTR, PCWSTR};
-use windows::Win32::Foundation::{FreeLibrary, HWND, LPARAM, WPARAM};
+use windows::core::{w, Interface, HSTRING, PCWSTR};
+use windows::Win32::Foundation::FreeLibrary;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::{
-    FindResourceW, GetProcAddress, LoadLibraryExW, LoadResource, LockResource, SizeofResource, LOAD_LIBRARY_AS_DATAFILE,
-    LOAD_LIBRARY_AS_IMAGE_RESOURCE, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    FindResourceW, LoadLibraryExW, LoadResource, LockResource, SizeofResource, LOAD_LIBRARY_AS_DATAFILE, LOAD_LIBRARY_AS_IMAGE_RESOURCE,
 };
 use windows::Win32::System::Registry::{RegDeleteTreeW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, REG_SZ};
-use windows::Win32::UI::Controls::{
-    TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TDCBF_CANCEL_BUTTON, TDCBF_CLOSE_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
-    TDF_NO_SET_FOREGROUND, TDF_USE_COMMAND_LINKS, TDF_USE_HICON_MAIN, TDN_CREATED,
-};
-use windows::Win32::UI::HiDpi::{GetDpiForSystem, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-use windows::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, SetWindowPos, HWND_BOTTOM, IDOK, MB_OKCANCEL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-};
+use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDOK, MB_OKCANCEL};
+
+use crate::dialog::{self, Button, Question};
+use crate::sharecard::I_WARN;
+
+const I_DONE: &str = "\u{E73E}";
+const I_REMOVE: &str = "\u{E74D}";
 
 /// What `--install` and `--uninstall` end with.
 pub const DONE: i32 = 0;
@@ -198,7 +196,7 @@ pub fn at_start() -> bool {
     const YES: i32 = 100;
     const RUN: i32 = 101;
     let only = "Only run it\nInstalls nothing. Grace does not ask again for this folder.";
-    match show(&p, &head, &text, &[(YES, yes), (RUN, only)], true, None).0 {
+    match show(&p, "\u{E896}", &head, &text, &[(YES, yes), (RUN, only)], None).0 {
         YES => {
             install_and_open(&exe, &p);
             false
@@ -243,7 +241,7 @@ pub fn command(args: &[String]) -> Option<i32> {
         crate::attach_console();
         println!("{text}");
     } else if !text.is_empty() {
-        tell("That did not work", &text);
+        tell(I_WARN, "That did not work", &text);
     }
     Some(code)
 }
@@ -251,11 +249,12 @@ pub fn command(args: &[String]) -> Option<i32> {
 /// Installs, then opens Grace. When an older Grace is open, says how the update gets finished.
 fn install_and_open(exe: &Path, p: &Place) -> i32 {
     if let Err(e) = install(exe, p) {
-        tell("Grace could not be installed", &e);
+        tell(I_WARN, "Grace could not be installed", &e);
         return FAILED;
     }
     if crate::ipc::running() {
         tell(
+            I_DONE,
             &format!("Grace {VERSION} is installed"),
             "The Grace window that is open now is still the old version, so your chats go on. When they are done, close it and start Grace again.",
         );
@@ -269,7 +268,7 @@ fn install_and_open(exe: &Path, p: &Place) -> i32 {
         c.current_dir(home);
     }
     if let Err(e) = c.spawn() {
-        tell(&format!("Grace {VERSION} is installed"), &format!("It could not be opened: {e}\n\nTry it from the Start menu."));
+        tell(I_WARN, &format!("Grace {VERSION} is installed"), &format!("It could not be opened: {e}\n\nTry it from the Start menu."));
     }
     DONE
 }
@@ -373,13 +372,13 @@ fn register(p: &Place) -> windows::core::Result<()> {
 fn ask_uninstall(p: &Place) -> Res<i32> {
     const YES: i32 = 100;
     let text = "Claude Code, your chats and your accounts are not part of Grace. They stay as they are.";
-    let (pick, settings) = show(p, "Remove Grace?", text, &[(YES, "Remove")], false, Some("Also delete Grace's settings and saved tabs"));
+    let (pick, settings) = show(p, I_REMOVE, "Remove Grace?", text, &[(YES, "Remove")], Some("Also delete Grace's settings and saved tabs"));
     if pick != YES {
         return Ok(CANCELLED);
     }
     while crate::ipc::running() {
         let text = "Chats can be running in it. Close Grace first, then try again.";
-        if show(p, "Grace is still open", text, &[(YES, "Try again")], false, None).0 != YES {
+        if show(p, I_WARN, "Grace is still open", text, &[(YES, "Try again")], None).0 != YES {
             return Ok(IN_USE);
         }
     }
@@ -456,60 +455,32 @@ fn delete_later(dir: &Path) {
 
 // ---------------- the window ----------------
 
-fn tell(head: &str, text: &str) {
+fn tell(icon: &'static str, head: &str, text: &str) {
     if let Ok(p) = Place::here() {
-        show(&p, head, text, &[], false, None);
+        show(&p, icon, head, text, &[], None);
     }
 }
 
-/// Windows' own box with a question. Returns the number of the button (2 when it was closed), and
-/// if the box at the bottom is ticked. `big`: each button is a line with a second line under it.
-fn show(p: &Place, head: &str, text: &str, buttons: &[(i32, &str)], big: bool, tick: Option<&str>) -> (i32, bool) {
-    /// The test copy opens behind the other windows, like its main window.
-    unsafe extern "system" fn behind(h: HWND, what: TASKDIALOG_NOTIFICATIONS, _: WPARAM, _: LPARAM, _: isize) -> HRESULT {
-        if what == TDN_CREATED && crate::dev() {
-            let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-        HRESULT(0)
-    }
-    let words: Vec<(i32, HSTRING)> = buttons.iter().map(|(id, t)| (*id, HSTRING::from(*t))).collect();
-    let list: Vec<TASKDIALOG_BUTTON> = words.iter().map(|(id, t)| TASKDIALOG_BUTTON { nButtonID: *id, pszButtonText: PCWSTR(t.as_ptr()) }).collect();
-    let (title, head, text, tick) = (HSTRING::from(p.name), HSTRING::from(head), HSTRING::from(text), tick.map(HSTRING::from));
-    let (mut pick, mut ticked) = (0, BOOL(0));
-    unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let mut flags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_USE_HICON_MAIN;
-        if big {
-            flags |= TDF_USE_COMMAND_LINKS;
-        }
-        if crate::dev() {
-            flags |= TDF_NO_SET_FOREGROUND;
-        }
-        let mut c = TASKDIALOGCONFIG {
-            cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
-            dwFlags: flags,
-            dwCommonButtons: if buttons.is_empty() { TDCBF_CLOSE_BUTTON } else { TDCBF_CANCEL_BUTTON },
-            pszWindowTitle: PCWSTR(title.as_ptr()),
-            pszMainInstruction: PCWSTR(head.as_ptr()),
-            pszContent: PCWSTR(text.as_ptr()),
-            cButtons: list.len() as u32,
-            pButtons: list.as_ptr(),
-            pszVerificationText: tick.as_ref().map_or(PCWSTR::null(), |t| PCWSTR(t.as_ptr())),
-            pfCallback: Some(behind),
-            ..Default::default()
-        };
-        c.Anonymous1.hMainIcon = crate::win::app_icon(32 * GetDpiForSystem() as i32 / 96);
-        // Looked up here and not when Grace starts: only the comctl32 that grace.manifest asks for
-        // has it, and a program that cannot find a function does not start at all.
-        type TaskDialog = unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut BOOL) -> HRESULT;
-        let found = LoadLibraryExW(w!("comctl32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok().and_then(|l| GetProcAddress(l, PCSTR(c"TaskDialogIndirect".as_ptr() as _)));
-        let shown = found.is_some_and(|f| std::mem::transmute::<_, TaskDialog>(f)(&c, &mut pick, std::ptr::null_mut(), &mut ticked).is_ok());
-        if !shown {
-            let ok = MessageBoxW(None, &HSTRING::from(format!("{head}\n\n{text}")), &title, MB_OKCANCEL) == IDOK;
-            pick = buttons.first().filter(|_| ok).map_or(2, |b| b.0);
-        }
-    }
-    (pick, ticked.as_bool())
+/// Grace's box with a question, in a window of its own (dialog.rs). Returns the number of the button
+/// (2 when it was closed), and if the box at the bottom is ticked. A button with two lines says in
+/// the second one what happens.
+fn show(p: &Place, icon: &'static str, head: &str, text: &str, buttons: &[(i32, &str)], tick: Option<&str>) -> (i32, bool) {
+    let list = buttons.iter().map(|(id, t)| {
+        let (label, more) = t.split_once('\n').unwrap_or((t, ""));
+        Button { id: *id, label: label.into(), more: more.into() }
+    });
+    let q = Question {
+        buttons: list.collect(),
+        cancel: if buttons.is_empty() { "Close" } else { "Cancel" }.into(),
+        tick: tick.map(|t| (t.into(), false)),
+        stops: icon == I_REMOVE,
+        ..Question::new(icon, head, text, "")
+    };
+    dialog::window(p.name, q).unwrap_or_else(|| {
+        // Direct2D does not start here: Windows' plainest box still works.
+        let ok = unsafe { MessageBoxW(None, &HSTRING::from(format!("{head}\n\n{text}")), &HSTRING::from(p.name), MB_OKCANCEL) } == IDOK;
+        (buttons.first().filter(|_| ok).map_or(dialog::CANCEL, |b| b.0), false)
+    })
 }
 
 #[cfg(test)]

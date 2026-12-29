@@ -7,10 +7,10 @@
 //! right-click opens the window menu), the top edge resizes, and the maximize button is
 //! reported as one so Windows 11 shows its snap layouts when you hover it.
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsZoomed, PostMessageW, ShowWindow, HTCAPTION, HTCLIENT, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-    WM_CLOSE,
+    IsZoomed, PostMessageW, HTCAPTION, HTCLIENT, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, WM_CLOSE,
+    WM_SYSCOMMAND,
 };
 
 use crate::app::App;
@@ -84,19 +84,17 @@ impl App {
         if pressed == 0 || pressed != hit {
             return pressed != 0;
         }
-        unsafe {
-            match hit {
-                HTMINBUTTON => {
-                    let _ = ShowWindow(self.hwnd, SW_MINIMIZE);
-                }
-                HTMAXBUTTON => {
-                    let _ = ShowWindow(self.hwnd, if maximized(self.hwnd) { SW_RESTORE } else { SW_MAXIMIZE });
-                }
-                HTCLOSE => {
-                    let _ = PostMessageW(Some(self.hwnd), WM_CLOSE, Default::default(), Default::default());
-                }
-                _ => {}
-            }
+        // Posted, not done right here: Windows says "your size changed" while it changes it, and
+        // in the middle of this click nobody would hear that. The old picture was then stretched
+        // over the new window.
+        let post = |msg: u32, what: u32| unsafe {
+            let _ = PostMessageW(Some(self.hwnd), msg, WPARAM(what as usize), Default::default());
+        };
+        match hit {
+            HTMINBUTTON => post(WM_SYSCOMMAND, SC_MINIMIZE),
+            HTMAXBUTTON => post(WM_SYSCOMMAND, if maximized(self.hwnd) { SC_RESTORE } else { SC_MAXIMIZE }),
+            HTCLOSE => post(WM_CLOSE, 0),
+            _ => {}
         }
         self.ui.cap_hover = 0;
         true

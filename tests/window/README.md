@@ -31,6 +31,9 @@ Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`
 | t17 | Pictures stay free for other programs, paths to another PC, links that must not start something, planted DLLs |
 | t18 | The page of a sleeping tab: chat, terminal, low and narrow panes, waking with Enter and a click, nothing drawn at rest |
 | t19 | Ctrl+V: files copied in Explorer, screenshots, PNG only, text, something else. In Claude, a shell, the Rich input box and a file pane. It has a clipboard of its own, yours is not touched |
+| t20 | Grace's own question box: every way to answer, and that nothing under it reacts |
+| t21 | Maximize, restore and snap: the picture has the size of the window each time |
+| t22 | Vim keys in a shell, in a program that fills the screen (`fake_tui.rs` scrolls like Claude), in files and in Rich input, and the list where you change them. On the same clipboard of its own as t19, so they run one after the other |
 | idle | Frames at rest and time per frame (only numbers) |
 
 - **Keep the mouse off the test windows.** They open behind the others, but the real mouse still

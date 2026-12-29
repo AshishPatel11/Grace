@@ -20,6 +20,8 @@ pub struct Compose {
     pub anchor: Option<usize>,
     undo: Vec<(Vec<u16>, usize)>,
     redo: Vec<(Vec<u16>, usize)>,
+    /// Everything now belongs to one step (`begin_step`).
+    step: bool,
     /// What the last edit was, so a run of typed letters is undone in one step.
     last: Edit,
     /// Goes up on every text change; the drawing code uses it to know when to re-measure.
@@ -44,6 +46,8 @@ pub struct Compose {
     /// Messages sent from this box, oldest first (Ctrl+Up / Ctrl+Down).
     pub history: Vec<Vec<u16>>,
     pub hist_pos: Option<usize>,
+    /// Vim keys in this box (vimbox.rs).
+    pub vim: crate::vimbox::BoxVim,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +88,9 @@ impl Compose {
 
     /// Selected range (start, end), if the selection is not empty.
     pub fn selection(&self) -> Option<(usize, usize)> {
+        if self.vim.visual.is_some() {
+            return self.vim_range().filter(|(s, e)| e > s);
+        }
         let a = self.anchor?;
         if a == self.caret {
             return None;
@@ -101,7 +108,32 @@ impl Compose {
         self.hist_pos = None;
     }
 
+    /// A command of Vim starts: whatever it does is one step for undo.
+    pub fn begin_step(&mut self) {
+        if !self.step {
+            self.save(Edit::None);
+            self.step = true;
+        }
+    }
+
+    /// It changed the text. (Typing after it, like in "cw", still belongs to it.)
+    pub fn end_change(&mut self) {
+        self.changed();
+    }
+
+    /// The command is over. When it changed nothing, there is nothing to undo.
+    pub fn end_step(&mut self) {
+        self.step = false;
+        self.last = Edit::None;
+        if self.undo.last().is_some_and(|u| u.0 == self.text) {
+            self.undo.pop();
+        }
+    }
+
     fn save(&mut self, kind: Edit) {
+        if self.step {
+            return;
+        }
         // A run of typing (or of deleting) is one undo step; anything else starts a new one.
         if kind == Edit::None || kind != self.last {
             self.undo.push((self.text.clone(), self.caret));
@@ -123,6 +155,7 @@ impl Compose {
             self.text.drain(s..e);
             self.caret = s;
             self.anchor = None;
+            self.vim.visual = None;
             true
         } else {
             self.anchor = None;
@@ -171,6 +204,16 @@ impl Compose {
             p += 1;
         }
         p
+    }
+
+    /// The start of the letter before `pos`.
+    pub fn prev_at(&self, pos: usize) -> usize {
+        self.prev(pos)
+    }
+
+    /// The end of the letter at `pos`.
+    pub fn next_at(&self, pos: usize) -> usize {
+        self.next(pos)
     }
 
     /// Start of the word left of `pos` (Ctrl+Left, Ctrl+Backspace).
@@ -378,6 +421,9 @@ impl Compose {
         self.undo.clear();
         self.redo.clear();
         self.last = Edit::None;
+        self.step = false;
+        // The next message starts with typing.
+        self.vim = Default::default();
         self.scroll = 0.0;
         self.changed();
         s

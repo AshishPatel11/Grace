@@ -7,9 +7,10 @@ import os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 # t2 and t3 go on with the window that t1 opened. The others start their own.
+# t19 and t22 have a clipboard of their own, and it is the same one: one after the other.
 # The long ones first. t9 last and alone: it checks that nothing is drawn at rest, and the RAM
 # number in the title bar changes while other tests start and stop programs.
-GROUPS = {"share": ["t10"], "view": ["t4"], "main": ["t1", "t2", "t3", "t1", "idle"], "accounts": ["t6"], "find": ["t5"], "menu": ["t11"], "save": ["t12"], "status": ["t13", "t14"], "setup": ["t15"], "first": ["t16"], "pictures": ["t17"], "asleep": ["t18"], "paste": ["t19"], "chrome": ["t7"], "bar": ["t8"], "side": ["t9"]}
+GROUPS = {"share": ["t10"], "view": ["t4"], "main": ["t1", "t2", "t3", "t1", "idle"], "accounts": ["t6"], "find": ["t5"], "menu": ["t11"], "save": ["t12"], "status": ["t13", "t14"], "setup": ["t15"], "first": ["t16"], "pictures": ["t17"], "asleep": ["t18"], "clipboard": ["t19", "t22"], "ask": ["t20"], "size": ["t21"], "chrome": ["t7"], "bar": ["t8"], "side": ["t9"]}
 only = set(sys.argv[1:])
 here = os.path.dirname(os.path.abspath(__file__))
 failed, say = [], threading.Lock()

@@ -730,7 +730,7 @@ impl App {
     /// Right Alt went down: push to talk. Listens until Right Alt comes up.
     pub fn voice_hold_down(&mut self) {
         let busy = self.voice.as_ref().is_some_and(|v| !v.stopping);
-        if !self.cfg.voice_hold || busy || Mode::parse(&self.cfg.voice_engine) == Mode::WinH {
+        if !self.cfg.voice_hold || busy || self.asking() || Mode::parse(&self.cfg.voice_engine) == Mode::WinH {
             return;
         }
         if !self.focused_id().and_then(|id| self.panes.get(&id)).is_some_and(|p| p.live.is_some()) {

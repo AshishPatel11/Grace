@@ -59,6 +59,9 @@ const QUIET_TEXT: Rgb = Rgb::hex(0x9499A3);
 /// Hover keys (fade.rs): pane, then which part.
 const KEY: u64 = 11 << 40;
 
+#[path = "filevim.rs"]
+mod vim;
+
 // Menu commands of a file pane (the ids below 20 are the ones every pane has).
 const M_ASK: u32 = 20;
 const M_LINE: u32 = 21;
@@ -135,6 +138,8 @@ pub struct Doc {
     cols: usize,
     page: usize,
     seen: Instant,
+    /// Where Vim's cursor is (filevim.rs).
+    vim: vim::Cursor,
     /// A picture's size.
     size: (u32, u32),
 }
@@ -174,6 +179,7 @@ impl Doc {
             cols: 80,
             page: 30,
             seen: Instant::now(),
+            vim: Default::default(),
             size: (0, 0),
         }
     }
@@ -433,6 +439,8 @@ impl Doc {
                 self.sel = self.sel.filter(|s| s.range().1 <= old.start(first.old.0));
                 self.top.0 = filetext::moved(&h, self.top.0);
                 self.line = self.line.map(|l| filetext::moved(&h, l));
+                let l = filetext::moved(&h, self.vim.line());
+                self.vim.moved(l);
                 self.fresh = Some((h.iter().map(|h| h.new).filter(|(a, e)| e > a).collect(), Instant::now()));
             }
         } else {
@@ -1499,7 +1507,7 @@ impl App {
                 }
             }
             Body::Text(_) => {
-                busy |= draw_text(g, d, &mut v.geo, body, shift, searching, self.ui.mouse, matches!(self.ui.drag, Drag::Scroll(x) if x == id));
+                busy |= draw_text(g, d, &mut v.geo, body, shift, searching, self.ui.mouse, matches!(self.ui.drag, Drag::Scroll(x) if x == id), self.cfg.vim.then_some(focused && self.focused));
                 let t = d.text().unwrap();
                 let n = t.lines();
                 info = match d.sel_lines() {
@@ -1838,7 +1846,8 @@ fn thumb(h: f32, page: f32, now: f32, last: f32, least: f32) -> Option<(f32, f32
 }
 
 /// Draws the page of text. True while it glides or fades.
-fn draw_text(g: &Gfx, d: &mut Doc, geo: &mut Geo, body: Rect, shift: Shift, searching: bool, mouse: (f32, f32), dragging: bool) -> bool {
+/// `cursor`: Vim's one shows, and if the keys go here.
+fn draw_text(g: &Gfx, d: &mut Doc, geo: &mut Geo, body: Rect, shift: Shift, searching: bool, mouse: (f32, f32), dragging: bool, cursor: Option<bool>) -> bool {
     let s = g.scale;
     let cw = g.cell_w;
     let lh = (g.cell_h * 1.12).round();
@@ -1866,6 +1875,7 @@ fn draw_text(g: &Gfx, d: &mut Doc, geo: &mut Geo, body: Rect, shift: Shift, sear
         if let Some(l) = d.line {
             let first = d.stamp.is_none();
             d.line = Some(l.min(d.lines() - 1));
+            d.vim.go(l.min(d.lines() - 1));
             d.reveal(l, GLIDE_JUMP);
             if first {
                 d.glide = None;
@@ -2024,6 +2034,27 @@ fn draw_text(g: &Gfx, d: &mut Doc, geo: &mut Geo, body: Rect, shift: Shift, sear
         if r.line + 1 == t.lines() {
             if d.marks.last().is_some_and(|m| m.kind == Change::Removed && m.line > r.line) {
                 g.round(Rect::new(strip - 1.0 * s, r.y + lh - 1.5 * s, 9.0 * s, 3.0 * s), 1.5 * s, RED, 0.9);
+            }
+        }
+    }
+    if let Some(keys) = cursor.filter(|_| !t.text.is_empty()) {
+        let (a, e) = d.vim_cursor();
+        for r in vis.iter().filter(|r| r.line == t.line_of(a)) {
+            let ls = t.start(r.line);
+            // The end of a wrapped row is the start of the next one.
+            if a < ls + r.row.a || a > ls + r.row.e || (a == ls + r.row.e && !r.last) {
+                continue;
+            }
+            let (x, w) = if e > a { span(r, a, e).unwrap_or((x0, cw)) } else { (x0 + r.cols[a - ls - r.row.a] as f32 * cw, cw) };
+            let at = Rect::new(x.round(), r.y, w.min(4.0 * cw).round(), lh);
+            if keys {
+                g.fill(at, ACCENT);
+                let letter = &t.text[a..e];
+                if let Some(l) = g.make_layout(&wstr(letter), 0, false, false).filter(|_| !letter.trim().is_empty()) {
+                    g.draw_layout(&l, x, r.y + dy, BG);
+                }
+            } else {
+                g.outline(at, 0.0, ACCENT.mix(BG, 0.5), 1.0);
             }
         }
     }

@@ -17,6 +17,7 @@ Grace is a light terminal for people who keep several Claude Code chats open at 
 - Talk instead of typing: hold Right Alt and speak English. Your PC makes the text itself.
 - Your dev server one click away: open it in the browser, or share it with a private link.
 - Work and private account side by side, each with its own sign-in.
+- Vim keys, if you want them: in chats, files and your own text. You can change every key.
 
 PowerShell, Git Bash and Command Prompt work in it too.
 
@@ -27,6 +28,15 @@ The answers in a chat come live from an AI (Claude) that runs in Claude Code. Th
 ## Short description
 
 A light terminal for Claude Code on Windows. Every chat in one window, sorted by project.
+
+## What's new (0.1.2)
+
+- Works on Windows 10, version 2004 or newer.
+- Ctrl+V pastes files that you copied in Explorer.
+- Vim keys, off at first. The small arrow next to the + button turns them on.
+- Questions like "Close this tab?" look like the rest of Grace.
+- Fixed: the text looked stretched after a click on the maximize button.
+- Fixed: old links from sharing a dev server are deleted, so sharing does not hit a limit.
 
 ## Search terms (at most seven, no names of other products)
 

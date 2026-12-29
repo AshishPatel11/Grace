@@ -81,6 +81,8 @@ pub struct Gfx {
     pub ui_sub_bold: IDWriteTextFormat,
     /// The heading of a panel.
     pub ui_title: IDWriteTextFormat,
+    /// One line in the terminal's letters, for a question box. Zoom does not change it.
+    pub code_line: IDWriteTextFormat,
     /// Headings in Claude's chat: [# Title, ## Title].
     pub heads: Vec<IDWriteTextFormat>,
     /// The page of a sleeping tab: [title, smaller title, text, how to wake it, a key, a folder].
@@ -271,6 +273,7 @@ impl Gfx {
                 ui_sub_center: dummy.clone(),
                 ui_sub_bold: dummy.clone(),
                 ui_title: dummy.clone(),
+                code_line: dummy.clone(),
                 heads: vec![dummy.clone(), dummy.clone()],
                 page: Vec::new(),
                 boxf: dummy.clone(),
@@ -388,6 +391,7 @@ impl Gfx {
             self.ui_sub_bold = self.ui_format(11.5 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?;
             let big = if self.has_family("Segoe UI Variable Display") { "Segoe UI Variable Display" } else { "Segoe UI" };
             self.ui_title = self.ui_format_in(big, 16.0 * self.scale, DWRITE_FONT_WEIGHT_SEMI_BOLD, false)?;
+            self.code_line = self.ui_format_in(&self.family, 12.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, false)?;
             let icon_font = if self.has_family("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" };
             self.icons = self.ui_format_in(icon_font, 14.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
             self.icons_mid = self.ui_format_in(icon_font, 13.0 * self.scale, DWRITE_FONT_WEIGHT_NORMAL, true)?;
@@ -508,6 +512,11 @@ impl Gfx {
             self.brush = Some(brush);
         }
         Ok(())
+    }
+
+    /// The size of the picture that is drawn. Another size than the window: Windows stretches it.
+    pub fn target_size(&self) -> Option<(u32, u32)> {
+        self.rt.as_ref().map(|rt| unsafe { rt.GetPixelSize() }).map(|s| (s.width, s.height))
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {

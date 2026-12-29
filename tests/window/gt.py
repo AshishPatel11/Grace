@@ -214,18 +214,21 @@ def size(w, h):
     time.sleep(0.15)
 
 
+def asked():
+    """The question (dialog.rs) that is open now, or None."""
+    q = send(cmd="ask")
+    return q if q and q.get("open") else None
+
+
 def answer_box(yes=True):
-    """Answers a yes/no box, only when the test copy's own window owns it."""
-    u.GetWindow.restype = wintypes.HWND; u.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
-    d = None
-    while True:
-        d = u.FindWindowExW(None, d, "#32770", None)
-        if not d:
-            return False
-        if u.GetWindow(d, 4) == hwnd():
-            u.PostMessageW(d, 0x0111, 6 if yes else 7, 0)
-            time.sleep(0.2)
-            return True
+    """Answers the open question with a click on its button. False: nothing is asked."""
+    if not asked():
+        return False
+    time.sleep(0.05)  # its place is known after the first picture of it
+    b = next(b for b in asked()["buttons"] if (b["id"] == 2) != yes)
+    send(cmd="click", x=b["x"], y=b["y"])
+    time.sleep(0.2)
+    return True
 
 
 def stop():
@@ -233,6 +236,9 @@ def stop():
     if h:
         for f in (CLAUDE / "sessions").glob("*.json"):
             j = json.loads(f.read_text()); j.update(status="idle", waitingFor=""); f.write_text(json.dumps(j))
+        # A test that failed can leave a question open.
+        while (q := asked()) and "Close Grace" not in q["title"]:
+            answer_box(False)
         if not answer_box():
             time.sleep(1.3)
             u.PostMessageW(h, 0x0010, 0, 0)

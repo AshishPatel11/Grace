@@ -104,13 +104,27 @@ fn plain_path(exe: &Path) -> String {
 
 /// Grace's settings file for Claude. Looked at before every start: Claude does not start at all
 /// when a file it is told to read is missing.
-fn settings_file() -> Option<PathBuf> {
+fn settings_file(status: bool, vim: Option<Vec<String>>) -> Option<PathBuf> {
     let exe = crate::store::alias().or_else(|| std::env::current_exe().ok())?;
     let command = format!("{}{} --status", plain_path(&exe), if crate::dev() { " --dev" } else { "" });
     // Claude mixes this with your own settings key by key. So a timer you set there for your own
     // status line would run this too, every few seconds in every chat: once an hour wins.
-    let text = json!({"statusLine": {"type": "command", "command": command, "padding": 0, "refreshInterval": 3600}}).to_string();
-    let file = crate::config::data_dir().join("claude-status.json");
+    let mut all = json!({});
+    if status {
+        all["statusLine"] = json!({"type": "command", "command": command, "padding": 0, "refreshInterval": 3600});
+    }
+    // Vim keys in Claude's own line, only in the chats that Grace starts. With a name of its own,
+    // so a chat that runs keeps the keys it was started with.
+    let name = if vim.is_some() { "claude-vim.json" } else { "claude-status.json" };
+    if let Some(ends) = vim {
+        all["editorMode"] = json!("vim");
+        let ends: serde_json::Map<String, Value> = ends.into_iter().map(|k| (k, json!("<Esc>"))).collect();
+        if !ends.is_empty() {
+            all["vimInsertModeRemaps"] = json!(ends);
+        }
+    }
+    let text = all.to_string();
+    let file = crate::config::data_dir().join(name);
     if std::fs::read_to_string(&file).is_ok_and(|t| t == text) || std::fs::write(&file, &text).is_ok() { Some(file) } else { None }
 }
 
@@ -368,12 +382,14 @@ impl Panel {
 }
 
 impl App {
-    /// The command for a pane, so that a Claude in it tells Grace its status.
+    /// The command for a pane, so that a Claude in it tells Grace its status, and has Vim keys
+    /// when they are on.
     pub fn with_status(&self, cmd: &str) -> String {
-        if !self.cfg.status_in_grace || !crate::config::Config::is_claude_command(cmd) {
+        let (status, vim) = (self.cfg.status_in_grace, self.cfg.vim.then(|| self.ui.vim.map.typing_ends()));
+        if !(status || vim.is_some()) || !crate::config::Config::is_claude_command(cmd) {
             return cmd.into();
         }
-        match settings_file() {
+        match settings_file(status, vim) {
             Some(f) => add_settings(cmd, &f.to_string_lossy()),
             None => cmd.into(),
         }

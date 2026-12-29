@@ -70,9 +70,15 @@ pub struct Config {
     /// Push to talk: hold Right Alt to talk, let go to type it. (A quick tap, or Right
     /// Alt used with another key, like AltGr+E, types nothing.)
     pub voice_hold: bool,
+    /// Vim keys: in the Rich input box, in open files, in Claude's own line, and to read and copy
+    /// from a chat (vim.rs).
+    pub vim: bool,
     /// Microsoft's dev tunnels tool, for sharing a dev server with a link (share.rs).
     /// "" = Grace finds it. Else the full path of devtunnel.exe.
     pub devtunnel: String,
+    /// Your own Vim keys (vimkeys.rs). Any value, because one of the wrong kind would make all
+    /// settings fall back to the normal ones.
+    pub vim_keys: toml::Value,
     pub profiles: Vec<Profile>,
 }
 
@@ -131,7 +137,9 @@ impl Default for Config {
             voice_model: "base.en".into(),
             voice_language: String::new(),
             voice_hold: true,
+            vim: false,
             devtunnel: String::new(),
+            vim_keys: toml::Value::Table(Default::default()),
             profiles,
         }
     }
@@ -252,6 +260,8 @@ fn default_file_text(cfg: &Config) -> String {
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\
          # voice_language   : like \"en-IN\" for Windows' modern engine. \"\" = Windows' speech language.\n\
          # voice_hold       : hold Right Alt to talk, let go to type it (push to talk).\n\
+         # vim              : true = Vim keys. The arrow next to + turns them on and off, and shows all keys.\n\
+         # vim_keys         : your own ones, like half_down = \"<C-j>\". \"Change the Vim keys\" in that menu writes them.\n\
          # devtunnel        : full path of devtunnel.exe (sharing a dev server). \"\" = Grace finds it.\n\
          # profiles         : what a new tab runs. default_profile picks the one for Ctrl+Shift+T.\n\n{body}"
     )

@@ -24,7 +24,7 @@ Everything Grace does, all shortcuts and all settings. New here? Start with the
 
 ## Install, update, uninstall
 
-You need 64-bit Windows and [Claude Code](https://code.claude.com/docs/en/setup). Grace is made and tested on Windows 11. Windows 10 is not tested.
+You need 64-bit Windows and [Claude Code](https://code.claude.com/docs/en/setup). Grace is made and tested on Windows 11. It was tried on Windows 10 too, and worked there.
 [Git for Windows](https://git-scm.com/downloads/win) is optional. Without it, Grace cannot show what
 changed in a project.
 
@@ -372,6 +372,41 @@ takes no room in the chat, except one empty line that Claude always keeps.
 | In a file: Ctrl+PgDn, Ctrl+PgUp, Ctrl+W | Next or previous file, close it |
 | In a file: Alt+Z, Esc | Wrap long lines, go back to the chat |
 
+## Vim keys
+
+They are off at first. Take the ⌄ menu > **Turn on Vim keys**. The list of all keys opens then. `g?`
+or ⌄ > Change the Vim keys shows it again.
+
+| Where | How |
+|---|---|
+| A chat or a shell | **Ctrl+Shift+X** starts reading. Now `j`, `k`, `/`, `v`, `y` and the others move, find, select and copy, and nothing you type reaches Claude. `i` types again |
+| An open file | Always on. A file is only shown, so you cannot change it |
+| Rich input | You type as always. **Esc** goes to normal mode, `i` types again. Enter sends in both |
+| Claude's own line | Chats that you open after you turned Vim keys on have Claude's own Vim mode |
+
+- While you read a chat, Esc only ends a selection or a half typed command. It does not stop Claude.
+- What you copy with `y` is on the Windows clipboard. What you delete is only for `p` in Grace.
+- `n` after `/` goes up in a chat, to older lines. In a file it goes down. `/` in a Claude chat finds
+  what is on the screen, like Ctrl+Shift+F.
+- Panes and tabs: `Ctrl+W h j k l` goes to a pane, `Ctrl+W v` and `s` split, `gt` and `gT` change the tab,
+  `]p` and `[p` the project, `gn` goes to a chat that needs you, `Space f` opens a file.
+
+**Change a key.** Open the list, type what you look for ("half a page"), press Enter, press the new
+keys, press Enter. Grace says before you save if another action loses its key. Del gives an action
+Vim's own key back, and Backspace while it waits for keys takes the key away.
+
+The list writes your changes into the settings file. You can write them there yourself, too:
+
+```toml
+vim = true
+
+[vim_keys]
+half_down = "<C-j>"        # Ctrl+J
+next_tab = ["gt", "<C-n>"] # two ways
+leave_insert = ["<Esc>", "jk"]
+repeat = ""                # no key
+```
+
 ## Settings
 
 The file is `%APPDATA%\Grace\config.toml`. Ctrl+, opens it. After a change, take the ⌄ menu > Reload
@@ -390,6 +425,7 @@ reason into its log.
 | `editor` | `code` | Your editor. `code` is Visual Studio Code. Empty: the app Windows uses |
 | `open_files_in` | `grace` | Where Ctrl+click opens a file. `editor`: in your editor |
 | `copy_on_select` | `false` | Copy as soon as you select |
+| `vim`, `[vim_keys]` | `false`, empty | Vim keys, and your changes to them. See "Vim keys" above |
 | `confirm_multiline_paste` | `true` | Ask before several lines are pasted into a shell |
 | `cursor_blink` | `true` | The cursor blinks at Windows' speed, and stops after some seconds without typing |
 | `restore_tabs` | `true` | Bring the tabs back at the next start |

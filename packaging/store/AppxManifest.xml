@@ -17,12 +17,14 @@
     <DisplayName>{title}</DisplayName>
     <PublisherDisplayName>{publisher_name}</PublisherDisplayName>
     <Logo>Images\StoreLogo.png</Logo>
-    <!-- An update waits until you close Grace: chats run in it. -->
+    <!-- An update waits until you close Grace: chats run in it. Only Windows 11 24H2 and newer know
+         this line. Older ones may close Grace for an update; its tabs come back at the next start. -->
     <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
   </Properties>
 
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+    <!-- 19041 is Windows 10, version 2004. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
   <Resources>

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::dialog::Question;
 use crate::app::{Alert, App, Confirmed, Deferred, Drag, MenuCtx, SUB_END, SUB_START};
 use crate::gfx::Rgb;
 
@@ -512,20 +513,19 @@ impl App {
             8 => {
                 let busy = self.tabs_in(&root).into_iter().filter(|&i| self.tab_status(i) == "busy").count();
                 if busy > 0 {
-                    self.pending.push(Deferred::Confirm {
-                        text: format!("Claude is still working in {busy} of these tabs. Sleep stops that work. Sleep them all anyway?"),
-                        then: Confirmed::SleepProject(root),
-                    });
+                    let title = format!("Put all tabs of {} to sleep?", self.project_label(&root));
+                    let tabs = if busy == 1 { "1 of them".into() } else { format!("{busy} of them") };
+                    let text = format!("Claude is still working in {tabs}. Sleep stops that work.");
+                    self.ask(Question::stop("\u{E708}", title, &text, "Sleep"), Confirmed::SleepProject(root));
                 } else {
                     self.sleep_project(&root);
                 }
             }
             9 => {
                 let n = self.tabs_in(&root).len();
-                self.pending.push(Deferred::Confirm {
-                    text: format!("Close all {n} tabs of {}?\n\nEverything running in them stops. The chats are kept: Ctrl+Shift+P finds them again.", self.project_label(&root)),
-                    then: Confirmed::CloseProject(root),
-                });
+                let title = format!("Close all {n} tabs of {}?", self.project_label(&root));
+                let text = "Everything running in them stops. The chats are kept: Ctrl+Shift+P finds them again.";
+                self.ask(Question::stop(crate::app::I_CLOSE, title, text, "Close tabs"), Confirmed::CloseProject(root));
             }
             c if (COLOR_BASE..COLOR_BASE + COLORS.len() as u32).contains(&c) => self.edit_project(&root, |p| {
                 p.color = (c - COLOR_BASE) as usize;

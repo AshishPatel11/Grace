@@ -27,7 +27,8 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::app::{App, Confirmed, Deferred, SUB_END, SUB_START};
+use crate::dialog::Question;
+use crate::app::{App, Confirmed, SUB_END, SUB_START};
 use crate::chrome::CHROME_BASE;
 use crate::gfx::Rgb;
 use crate::layout::Rect;
@@ -823,12 +824,11 @@ impl App {
                 self.accounts[0].told_days = most;
                 save(&self.accounts);
                 let (main, name) = (self.accounts[0].name.clone(), self.account_name(account));
-                self.pending.push(Deferred::Confirm {
-                    text: format!(
-                        "{main} deletes chats that are older than {days} days. {name} is set to keep them {most} days.\n\nThey share their chats, so {main} deletes them first. To keep them longer, put this in {main}'s settings file:\n\n\"{KEEP}\": {most}\n\nGrace does not change that file by itself. Open it now?"
-                    ),
-                    then: Confirmed::OpenClaudeSettings,
-                });
+                let text = format!(
+                    "{name} is set to keep them {most} days, but the two share their chats, so {main} deletes them first. To keep them longer, put this in {main}'s settings file:\n\n\t\"{KEEP}\": {most}\n\nGrace does not change that file by itself."
+                );
+                let title = format!("{main} deletes chats after {days} days");
+                self.ask(Question { cancel: "Not now".into(), ..Question::new("\u{E713}", title, &text, "Open the file") }, Confirmed::OpenClaudeSettings);
             }
             Ok(_) => {}
         }
@@ -855,12 +855,10 @@ impl App {
             self.show_toast(format!("{tabs} {name}. Close or move {} to another account first.", if n == 1 { "it" } else { "them" }));
             return;
         }
-        self.pending.push(Deferred::Confirm {
-            text: format!(
-                "Remove {name} from Grace?\n\nNothing on disk is deleted. The chats stay, and so does its folder, with its login:\n{id}\n\nTo get it back, add an account called {name} again."
-            ),
-            then: Confirmed::RemoveAccount(id.to_string()),
-        });
+        let text = format!(
+            "Nothing on disk is deleted. The chats stay, and so does its folder, with its login:\n\n\t{id}\n\nTo get it back, add an account called {name} again."
+        );
+        self.ask(Question::stop("\u{E77B}", format!("Remove {name} from Grace?"), &text, "Remove"), Confirmed::RemoveAccount(id.to_string()));
     }
 
     /// Grace forgets the account. Nothing on disk is deleted.
@@ -910,12 +908,10 @@ impl App {
             Some("asking") => "\n\nClaude is waiting for your answer. Grace switches when that work is done.",
             _ => "",
         };
-        self.pending.push(Deferred::Confirm {
-            text: format!(
-                "Continue this chat with {name}?\n\nClaude restarts in this tab with the same chat. Your next message sends the whole chat again, and it uses {name}'s limit.\n\nIf {name} belongs to a company or a school, its admins may be able to read this chat.{working}"
-            ),
-            then: Confirmed::ContinueWith(id, session, to),
-        });
+        let text = format!(
+            "Claude restarts in this tab with the same chat. Your next message sends the whole chat again, and it uses {name}'s limit.\n\nIf {name} belongs to a company or a school, its admins may be able to read this chat.{working}"
+        );
+        self.ask(Question::new("\u{E77B}", format!("Continue this chat with {name}?"), &text, "Continue"), Confirmed::ContinueWith(id, session, to));
     }
 
     /// Another tab, or another window, that runs this chat now.

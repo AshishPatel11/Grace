@@ -61,6 +61,8 @@ pub struct SelMem {
     /// Virtual row of screen row 0.
     base: i64,
     sel: Option<VSel>,
+    /// Both ends take their whole letter (Vim's `v`). With the mouse, half a letter decides.
+    whole: bool,
     /// The selection last put into the terminal, to notice when something else changed it.
     shown: Option<Selection>,
     /// Text of selected virtual rows that left the screen.
@@ -114,8 +116,29 @@ impl SelMem {
         self.gone.clear();
         let v = VPoint { row: pt.line.0 as i64 + self.base, col: pt.column.0, side };
         self.sel = Some(VSel { ty, a: v, b: v });
+        self.whole = false;
         self.shown = None;
         self.forgotten.set(false);
+    }
+
+    /// The same with Vim keys: the letters at both ends belong to it.
+    pub fn start_whole(&mut self, ty: SelectionType, pt: Point) {
+        self.start(ty, pt, Side::Left);
+        self.whole = true;
+    }
+
+    pub fn set_type(&mut self, ty: SelectionType) {
+        if let Some(s) = &mut self.sel {
+            s.ty = ty;
+        }
+    }
+
+    /// The end that moves becomes the other one. Returns where it is on the screen (it can be
+    /// above or below).
+    pub fn swap(&mut self) -> Option<Point> {
+        let s = self.sel.as_mut()?;
+        std::mem::swap(&mut s.a, &mut s.b);
+        Some(Point::new(Line((s.b.row - self.base) as i32), Column(s.b.col)))
     }
 
     /// Once per frame. `current`: the terminal's selection and its range on screen.
@@ -175,6 +198,10 @@ impl SelMem {
         let sel = self.sel.as_mut().unwrap();
         if let Some((row, col, side)) = drag {
             sel.b = VPoint { row: row as i64 + base, col, side };
+        }
+        if self.whole {
+            let back = (sel.b.row, sel.b.col) < (sel.a.row, sel.a.col);
+            (sel.a.side, sel.b.side) = if back { (Side::Right, Side::Left) } else { (Side::Left, Side::Right) };
         }
         let (lo, hi) = sel.ordered();
         self.gone.retain(|r, _| (lo.row..=hi.row).contains(r));

@@ -17,8 +17,8 @@ use windows::Win32::UI::Shell::{
     NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, HDROP, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, FlashWindowEx, MessageBoxW, FLASHWINFO, FLASHW_TIMERNOFG, FLASHW_TRAY, HICON, ICONINFO,
-    IDYES, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
+    CreateIconIndirect, FlashWindowEx, FLASHWINFO, FLASHW_TIMERNOFG, FLASHW_TRAY, HICON, ICONINFO,
+    SW_SHOWNORMAL,
 };
 
 pub const CF_UNICODETEXT: u32 = 13;
@@ -107,6 +107,11 @@ pub fn clipboard_has_image() -> bool {
     }
 }
 
+/// Goes up each time something new is on the clipboard.
+pub fn clipboard_number() -> u32 {
+    unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+
 pub fn set_clipboard_text(hwnd: HWND, text: &str) {
     let data = wide(text);
     unsafe {
@@ -187,12 +192,6 @@ pub fn pick_folder(hwnd: HWND, start: Option<&str>) -> Option<String> {
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as *const _));
         s
-    }
-}
-
-pub fn confirm(hwnd: HWND, text: &str, title: &str) -> bool {
-    unsafe {
-        MessageBoxW(Some(hwnd), &HSTRING::from(text), &HSTRING::from(title), MB_YESNO | MB_ICONWARNING) == IDYES
     }
 }
 

@@ -21,6 +21,7 @@ mod titlebar;
 mod linkmenu;
 mod menu;
 mod missing;
+mod dialog;
 mod diffview;
 mod filefind;
 mod filetext;
@@ -49,6 +50,11 @@ mod theme;
 mod thumbs;
 mod blink;
 mod toolbar;
+mod vim;
+mod vimbox;
+mod vimcard;
+mod vimkeys;
+mod vimtext;
 mod voice;
 mod whisper;
 mod win;
@@ -135,18 +141,13 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
-/// Yes/no boxes and the folder picker run their own message loop, so they must run
-/// while nobody holds the app.
+/// The folder picker runs its own message loop, so it must run while nobody holds the app.
 fn run_deferred(hwnd: HWND) {
     loop {
         let Some(Some(d)) = with_app(|a| a.pending.pop()) else { return };
         match d {
             Deferred::Menu { items, x, y, ctx } => {
                 with_app(|a| a.open_menu(items, x, y, ctx));
-            }
-            Deferred::Confirm { text, then } => {
-                let yes = win::confirm(hwnd, &text, "Grace");
-                with_app(|a| a.after_confirm(then, yes));
             }
             Deferred::PickFolder { start } => {
                 if let Some(dir) = win::pick_folder(hwnd, start.as_deref()) {
@@ -745,6 +746,7 @@ fn main() {
             let (w, h) = a.client();
             a.gfx.resize(w as u32, h as u32);
             a.relayout();
+            a.vim_load(); // before the first chat starts: it gets the keys too
             match &resume {
                 Some(id) => {
                     a.restore_or_new(false);

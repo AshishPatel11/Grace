@@ -147,7 +147,7 @@ impl App {
     pub fn box_takes_keys(&self) -> Option<u64> {
         let id = self.focused_id()?;
         let p = self.panes.get(&id)?;
-        if self.box_hit(id).is_none() || p.compose.passthrough || p.claude_status() == Some("asking") {
+        if self.box_hit(id).is_none() || p.compose.passthrough || p.claude_status() == Some("asking") || self.vim_reads() {
             return None;
         }
         Some(id)
@@ -317,6 +317,9 @@ impl App {
             }
         }
         let Some(id) = self.box_takes_keys() else { return false };
+        if let Some(used) = self.vim_box_key(id, vk, ctrl, shift, alt) {
+            return used;
+        }
         if alt {
             return false;
         }
@@ -407,6 +410,19 @@ impl App {
         c.goal_x = Some(goal);
     }
 
+    /// Vim's `k` and `j`: one line that you see, up or down. False: this is the first (last) one.
+    pub(crate) fn box_line_by(&mut self, id: u64, up: bool) -> bool {
+        let Some(b) = self.box_hit(id) else { return false };
+        let Some(l) = self.box_layout(id, b.text.w) else { return false };
+        let lines = lines_of(&l);
+        let i = line_index(&lines, self.panes[&id].compose.caret);
+        if if up { i == 0 } else { i + 1 >= lines.len() } {
+            return false;
+        }
+        self.box_line_move(id, b, up, false);
+        true
+    }
+
     /// Home / End of the visual line.
     fn box_home_end(&mut self, id: u64, b: BoxHit, home: bool, select: bool) {
         let Some(l) = self.box_layout(id, b.text.w) else { return };
@@ -440,6 +456,9 @@ impl App {
             }
         }
         let Some(id) = self.box_takes_keys() else { return false };
+        if self.vim_box_char(id, s) {
+            return true;
+        }
         let p = self.panes.get_mut(&id).unwrap();
         let claude = p.is_claude();
         let c = &mut p.compose;
@@ -507,6 +526,7 @@ impl App {
         }
         let pos = self.box_pos(b, x, y);
         let c = &mut self.panes.get_mut(&b.id).unwrap().compose;
+        c.vim_unselect();
         match count {
             2 => {
                 let (s, e) = c.word_at(pos);
@@ -576,6 +596,9 @@ impl App {
             let scroll = c.scroll;
             let sel = c.selection();
             let empty = c.is_empty();
+            // Vim's block, on the letter it stands on.
+            let block = (self.cfg.vim && c.vim.normal).then(|| c.text.get(c.caret).copied().filter(|x| *x != b'\n' as u16).map(|_| c.next_at(c.caret)));
+            let letter: Vec<u16> = block.flatten().map_or(Vec::new(), |e| c.text[c.caret..e].to_vec());
             let passthrough = c.passthrough;
             let asking = p.claude_status() == Some("asking");
             let claude = p.is_claude();
@@ -629,7 +652,22 @@ impl App {
             } else {
                 g.draw_layout(&l, ox, oy, if asking || passthrough { TEXT_DIM } else { FG });
             }
-            if active {
+            if let Some(e) = block {
+                let right = e.map_or(0.0, |e| {
+                    let (mut x, mut y, mut m) = (0f32, 0f32, DWRITE_HIT_TEST_METRICS::default());
+                    let _ = unsafe { l.HitTestTextPosition(e as u32 - 1, true, &mut x, &mut y, &mut m) };
+                    x - cx
+                });
+                let r = Rect::new((ox + cx).round(), (oy + cy).round(), if right > 0.5 { right.round() } else { g.cell_w.round() }, ch);
+                if active {
+                    g.fill(r, ACCENT);
+                    if let Some(l) = g.make_layout(&letter, 0, false, false).filter(|_| !letter.is_empty()) {
+                        g.draw_layout(&l, ox + cx, oy + cy, BG);
+                    }
+                } else {
+                    g.outline(r, 0.0, ACCENT.mix(BG, 0.4), 1.0);
+                }
+            } else if active {
                 self.blink_needed = true;
                 let a = self.cursor_alpha();
                 if a > 0.0 {

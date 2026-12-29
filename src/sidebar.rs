@@ -561,7 +561,7 @@ impl App {
 
     /// Something is open on top of the window (chat finder, file box, account name, Chrome note, changes, a big picture).
     pub fn side_covered(&self) -> bool {
-        self.chrome_note_open() || self.ui.name_box.is_some() || self.ui.finder.is_some() || self.ui.find_file.is_some() || self.ui.diff.is_some() || self.ui.modal.is_some()
+        self.asking() || self.ui.vim.card.is_some() || self.chrome_note_open() || self.ui.name_box.is_some() || self.ui.finder.is_some() || self.ui.find_file.is_some() || self.ui.diff.is_some() || self.ui.modal.is_some()
     }
 
     fn on_side_edge(&self, x: f32, y: f32) -> bool {

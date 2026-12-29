@@ -59,6 +59,8 @@ pub struct Predict {
     /// A key went to Claude that we did not guess: its effect is unknown until Claude
     /// draws it, so no new guesses until things are quiet again.
     pub resync: bool,
+    /// Claude has Vim keys in its line: letters are typed only when it says so on screen.
+    pub vim: bool,
 }
 
 impl Predict {
@@ -154,6 +156,14 @@ fn plain(ch: char) -> bool {
 }
 
 /// What a cell looks like with our guesses on top: (char, is it ours or blanked by us).
+/// Claude has Vim keys and is in its typing mode: it says so under the line.
+fn typing<T>(t: &Term<T>, line: i32) -> bool {
+    (line..t.screen_lines() as i32).any(|l| {
+        let row = &t.grid()[Line(l)];
+        (0..t.columns()).map(|c| row[Column(c)].c).collect::<String>().contains("-- INSERT")
+    })
+}
+
 fn shown<T>(t: &Term<T>, guesses: &[Guess], line: i32, col: usize) -> (char, bool) {
     if let Some(g) = guesses.iter().rev().find(|g| g.line == line && g.col == col) {
         return (g.ch, true);
@@ -223,9 +233,12 @@ impl App {
         let t = l.term.lock();
         let cur = t.grid().cursor.point;
         let (line, col) = p.predict.cursor.unwrap_or((cur.line.0, cur.column.0));
-        let guesses = &p.predict.guesses;
+        let (guesses, vim) = (&p.predict.guesses, p.predict.vim);
         let made = (|| {
             if t.grid().display_offset() != 0 || !t.mode().contains(TermMode::ALT_SCREEN) || line < 0 || line >= t.screen_lines() as i32 {
+                return None;
+            }
+            if vim && !typing(&*t, line) {
                 return None;
             }
             let start = prompt_start(&*t, line)?;
@@ -289,9 +302,12 @@ impl App {
         let t = l.term.lock();
         let cur = t.grid().cursor.point;
         let (line, col) = p.predict.cursor.unwrap_or((cur.line.0, cur.column.0));
-        let guesses = &p.predict.guesses;
+        let (guesses, vim) = (&p.predict.guesses, p.predict.vim);
         let made = (|| {
             if t.grid().display_offset() != 0 || line < 0 || line >= t.screen_lines() as i32 {
+                return None;
+            }
+            if vim && !typing(&*t, line) {
                 return None;
             }
             let start = prompt_start(&*t, line)?;

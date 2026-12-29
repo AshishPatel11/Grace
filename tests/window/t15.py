@@ -30,13 +30,19 @@ def windows(cls):
         h = u.FindWindowExW(None, h, cls, None)
         if not h: return out
         p = wintypes.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(p)); out.append((h, p.value))
-def box(p): return wait(lambda: next((h for h, pid in windows("#32770") if pid == p.pid and u.IsWindowVisible(h)), None), 8)
+ASK = "GraceDevAskWindow"
+def box(p): return wait(lambda: next((h for h, pid in windows(ASK) if pid == p.pid and u.IsWindowVisible(h)), None), 8)
 def press(p, button, tick=False):
     h = box(p); assert h, "no box"
-    if tick: u.SendMessageW(h, 0x0471, 1, 0)   # TDM_CLICK_VERIFICATION
-    u.PostMessageW(h, 0x0466, button, 0)       # TDM_CLICK_BUTTON
+    if tick: u.SendMessageW(h, 0x0111, 3, 0)
+    u.PostMessageW(h, 0x0111, button, 0)       # the test copy takes a button's number (dialog.rs)
     wait(lambda: not u.IsWindow(h)); return h
-YES, RUN, CANCEL, CLOSE = 100, 101, 2, 8
+def key(p, *keys):
+    h = box(p); assert h, "no box"
+    for k in keys: u.PostMessageW(h, 0x0100, k, 0)
+    return h
+YES, RUN, CANCEL, CLOSE = 100, 101, 2, 2
+ESC, ENTER, TAB, SPACE, DOWN_KEY = 27, 13, 9, 32, 40
 def picture(p, name):
     h = box(p); time.sleep(.4); real = gt.hwnd; gt.hwnd = lambda: h
     try: print(gt.shot(name))
@@ -77,8 +83,9 @@ try:
     # ---- the question
     p = gt.launch(exe=DOWN, env=ENV); check("a downloaded file asks", box(p)); picture(p, "i1_install")
     press(p, CANCEL); check("closed: nothing runs, nothing is installed", wait(lambda: p.poll() == 0) and not HOME.exists() and reg() is None and not window_of(DOWN), (p.poll(), files()))
-    p = gt.launch(exe=DOWN, env=ENV); press(p, RUN); check("only run it: it runs from there", wait(lambda: window_of(DOWN) == p.pid) and not HOME.exists()); adopt(p.pid); gt.stop()
-    p = gt.launch(exe=DOWN, env=ENV); check("not asked again for that folder", wait(lambda: window_of(DOWN) == p.pid) and not [1 for _, pid in windows("#32770") if pid == p.pid]); adopt(p.pid); gt.stop()
+    p = gt.launch(exe=DOWN, env=ENV); key(p, ESC); check("Esc closes it too", wait(lambda: p.poll() == 0) and not HOME.exists())
+    p = gt.launch(exe=DOWN, env=ENV); key(p, DOWN_KEY, ENTER); check("only run it: it runs from there", wait(lambda: window_of(DOWN) == p.pid) and not HOME.exists()); adopt(p.pid); gt.stop()
+    p = gt.launch(exe=DOWN, env=ENV); check("not asked again for that folder", wait(lambda: window_of(DOWN) == p.pid) and not [1 for _, pid in windows(ASK) if pid == p.pid]); adopt(p.pid); gt.stop()
     # A build of your own never asks: every other test starts one, and none of them has a box.
     other = R / "other" / "grace.exe"; shutil.copyfile(gt.EXE, other); p = gt.launch(exe=other, env=ENV); check("another folder asks", box(p))
 
@@ -116,7 +123,7 @@ try:
     code, out = quiet("--uninstall", EXE); check("quiet uninstall keeps the settings", code == 0 and "settings are still in" in out and not HOME.exists() and not LINK.exists() and reg() is None and (DATA / "config.toml").exists(), (code, out, files()))
     code, out = quiet("--uninstall"); check("removed twice is fine too", code == 0, (code, out))
     # ---- and with the settings
-    quiet("--install"); q = gt.launch("--uninstall", exe=EXE, env=ENV); press(q, YES, tick=True); check("with the box ticked the settings go too", wait(lambda: q.poll() == 0) and not (DATA / "config.toml").exists() and not (DATA / "session.json").exists(), q.poll())
+    quiet("--install"); q = gt.launch("--uninstall", exe=EXE, env=ENV); key(q, TAB, SPACE); time.sleep(.3); picture(q, "i6_ticked"); key(q, ENTER); check("with the box ticked the settings go too", wait(lambda: q.poll() == 0) and not (DATA / "config.toml").exists() and not (DATA / "session.json").exists(), q.poll())
     check("a folder that is not Grace's stays, and Claude's folder too", (DATA / "keep" / "chat.jsonl").exists() and (gt.CLAUDE / "projects" / "x").exists())
     check("nothing stays in Temp", wait(lambda: not list(TEMP.glob("grace-removed*")), 20), list(TEMP.iterdir()))
 finally:

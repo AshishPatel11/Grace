@@ -19,6 +19,7 @@ memory. PowerShell, Git Bash and Command Prompt work in it too.
 - **Talking instead of typing.** Hold Right Alt and speak English. Your PC makes the text itself.
 - **Your dev server one click away:** open it in the browser, or share it with a private link.
 - **Work and private account side by side**, each with its own sign-in.
+- **Vim keys, if you want them:** in chats, files and your own text. You can change every key.
 
 Measured on 2026-11-03 on one laptop, idle, window in front: Grace itself used 58 MB of memory and
 1.1% of one processor core. The programs in the tabs come on top of that.
@@ -26,7 +27,7 @@ Measured on 2026-11-03 on one laptop, idle, window in front: Grace itself used 5
 ## Install
 
 You need 64-bit Windows and [Claude Code](https://code.claude.com/docs/en/setup). Grace is made and
-tested on Windows 11. Windows 10 is not tested.
+tested on Windows 11. It was tried on Windows 10 too, and worked there.
 
 1. Download `grace.exe` from the [latest release](../../releases/latest).
 2. Start it. Windows will probably say **"Windows protected your PC"**, because Grace is not signed
