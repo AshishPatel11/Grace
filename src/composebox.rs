@@ -50,7 +50,7 @@ pub struct BoxHit {
 
 /// One line of the laid-out text.
 #[derive(Clone, Copy, Debug)]
-struct LineInfo {
+pub(crate) struct LineInfo {
     start: usize,
     /// Length including the new-line character, if any.
     len: usize,
@@ -59,7 +59,7 @@ struct LineInfo {
     h: f32,
 }
 
-fn lines_of(l: &IDWriteTextLayout) -> Vec<LineInfo> {
+pub(crate) fn lines_of(l: &IDWriteTextLayout) -> Vec<LineInfo> {
     unsafe {
         let mut n = 0u32;
         let _ = l.GetLineMetrics(None, &mut n);
@@ -78,7 +78,7 @@ fn lines_of(l: &IDWriteTextLayout) -> Vec<LineInfo> {
     }
 }
 
-fn text_height(l: &IDWriteTextLayout) -> f32 {
+pub(crate) fn text_height(l: &IDWriteTextLayout) -> f32 {
     let mut m = DWRITE_TEXT_METRICS::default();
     unsafe {
         let _ = l.GetMetrics(&mut m);
@@ -93,7 +93,7 @@ fn line_index(lines: &[LineInfo], pos: usize) -> usize {
 }
 
 /// Caret position (x, y) inside the laid-out text.
-fn caret_xy(l: &IDWriteTextLayout, lines: &[LineInfo], text: &[u16], pos: usize) -> (f32, f32) {
+pub(crate) fn caret_xy(l: &IDWriteTextLayout, lines: &[LineInfo], text: &[u16], pos: usize) -> (f32, f32) {
     let i = line_index(lines, pos);
     let Some(li) = lines.get(i) else { return (0.0, 0.0) };
     if pos <= li.start || pos == 0 {
@@ -112,7 +112,7 @@ fn caret_xy(l: &IDWriteTextLayout, lines: &[LineInfo], text: &[u16], pos: usize)
 }
 
 /// Text position under a point (relative to the text's top-left).
-fn hit(l: &IDWriteTextLayout, text: &[u16], x: f32, y: f32) -> usize {
+pub(crate) fn hit(l: &IDWriteTextLayout, text: &[u16], x: f32, y: f32) -> usize {
     let mut trailing = BOOL(0);
     let mut inside = BOOL(0);
     let mut m = DWRITE_HIT_TEST_METRICS::default();

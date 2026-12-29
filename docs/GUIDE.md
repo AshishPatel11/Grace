@@ -52,8 +52,14 @@ not signed, and it has no "Run anyway" for a single program. See
 [Microsoft's page](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003).
 Do not turn it off only for Grace.
 
-**Update.** Grace does not look for updates. Download the new `grace.exe` and start it. It offers to
-update. An open Grace stays open, so your chats go on. Close it when they are done and start it again:
+**Update.** Once a day Grace looks if there is a newer one. Then **Update ready** stands at the bottom of the
+sidebar, or a small dot on the sidebar's button when it is closed. The ⌄ menu has it too. Nothing is
+installed before you say so.
+
+- From the Microsoft Store: **Update now** lets the Store do it. Grace closes for that, and your tabs come back.
+- A downloaded `grace.exe`: **Download** opens the page. Start the new `grace.exe`. It offers to update.
+
+`check_updates = false` in the settings switches it off. An open Grace stays open, so your chats go on. Close it when they are done and start it again:
 then the new version runs.
 
 **Uninstall.** Close Grace first. Then: Windows Settings > Apps > Installed apps > Grace > Uninstall. This
@@ -345,6 +351,7 @@ takes no room in the chat, except one empty line that Claude always keeps.
 | Ctrl+P | Open a file of this project |
 | Ctrl+Shift+A | Go to the next chat that needs you |
 | Ctrl+Shift+B | Show or hide the sidebar |
+| Ctrl+Shift+G | Git: commits, branches, commit and push |
 | Hold Right Alt | Talk: listens while you hold it, types the words when you let go |
 | Ctrl+Shift+M | Mic on or off (Esc also stops it) |
 | Ctrl+Shift+I | Open or close Rich input |
@@ -371,6 +378,34 @@ takes no room in the chat, except one empty line that Claude always keeps.
 | In a file: Alt+↓, Alt+↑ | Next or previous change since the last commit |
 | In a file: Ctrl+PgDn, Ctrl+PgUp, Ctrl+W | Next or previous file, close it |
 | In a file: Alt+Z, Esc | Wrap long lines, go back to the chat |
+
+## Git
+
+**Ctrl+Shift+G**, the ⌄ menu > Git, or a click on the last commit in the bar under a chat. It shows the
+commits as a graph, what is not committed yet, and your branches. The line you are on shines.
+
+- **Several repos in one folder:** each has a card on top, also submodules and worktrees. Each one keeps its
+  own git settings. Under "Ready to commit" stands the name that a commit gets there.
+- **Commit:** tick the files, say what changed, press Commit or Ctrl+Enter. "Let Claude write it" sends the
+  ticked changes to Claude and puts its words in the box. You can change them.
+- **A commit in the graph:** click it to see its files. Click a file to see what changed. "Ask Claude" puts
+  the commit into your message and sends nothing. The arrow takes the commit back with a new commit.
+- **Branches:** click one to switch to it. Right-click: merge, new branch, delete.
+- **The box icon** puts all your changes aside. They wait in the list of branches.
+- **Conflicts:** the files marked with "!" need you. Ask Claude to solve them, or stop the merge.
+
+Grace asks first before anything that can lose work. Reset, rebase and forced pushes are not there: use the
+command line or ask Claude.
+
+**Its place:** the three small buttons in the title bar put Git in its own tab, beside the chat or under it.
+Every tab can also be dragged down into the page: let go where the copper area is.
+
+| Keys | What |
+|---|---|
+| ↑ ↓, Enter, Esc | Go through the commits, see the changes, close it |
+| Ctrl+F or / | Find a commit by its words, a person or its id |
+| Ctrl+C | Copy the open commit's id |
+| F5 | Look again |
 
 ## Vim keys
 
@@ -430,6 +465,7 @@ reason into its log.
 | `cursor_blink` | `true` | The cursor blinks at Windows' speed, and stops after some seconds without typing |
 | `restore_tabs` | `true` | Bring the tabs back at the next start |
 | `notify_popup` | `true` | Windows popup when Claude finishes or needs you |
+| `check_updates` | `true` | Look once a day if there is a newer Grace. `false`: never |
 | `toolbar` | `true` | The bar under a Claude tab |
 | `input_box` | `false` | Open Rich input in every Claude tab from the start |
 | `status_in_grace` | `true` | Limits, model and context in Grace. `false`: your own status line in the chat. Counts for new chats |

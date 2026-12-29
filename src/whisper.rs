@@ -145,7 +145,7 @@ pub fn progress_text() -> Option<String> {
     Some(format!("Downloading the speech model for the mic: {}% of {} MB. This happens once.", now * 100 / total.max(1), total / 1_000_000))
 }
 
-fn system_tool(name: &str) -> PathBuf {
+pub fn system_tool(name: &str) -> PathBuf {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
     PathBuf::from(root).join("System32").join(name)
 }

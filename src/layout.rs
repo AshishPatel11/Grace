@@ -121,6 +121,18 @@ impl Node {
         }
     }
 
+    /// The leaf `target` and what stands beside it change places.
+    pub fn swap_beside(&mut self, target: u64) {
+        let Node::Split { a, b, .. } = self else { return };
+        let is = |n: &Node| matches!(n, Node::Leaf(x) if *x == target);
+        if is(a) || is(b) {
+            std::mem::swap(a, b);
+        } else {
+            a.swap_beside(target);
+            b.swap_beside(target);
+        }
+    }
+
     /// Remove a leaf. Its sibling takes the parent's place.
     /// Returns false when `target` is the root leaf (the caller closes the tab).
     pub fn remove(&mut self, target: u64) -> bool {

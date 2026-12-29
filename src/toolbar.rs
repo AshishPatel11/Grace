@@ -101,7 +101,7 @@ fn port_list(ports: &[u16], shared: &[u16], all_fit: bool) -> Vec<u16> {
 impl App {
     /// Should this pane have the bar? Every pane does: Claude, a shell, or a sleeping chat.
     pub fn toolbar_wanted(&self, id: u64) -> bool {
-        self.cfg.toolbar && self.panes.get(&id).is_some_and(|p| p.file.is_none())
+        self.cfg.toolbar && self.panes.get(&id).is_some_and(|p| !p.shows())
     }
 
     /// The bar at the bottom of pane rect `r`.
@@ -246,6 +246,9 @@ impl App {
             return true;
         } else if t.changes.contains(x, y) {
             self.open_diff_view(t.id);
+            return true;
+        } else if t.info.contains(x, y) && x > t.info.right() - self.commit_width(t.more) {
+            self.open_git();
             return true;
         } else if let Some(i) = (0..t.n_ports).find(|i| t.share[*i].contains(x, y)) {
             self.share_open(t.id, t.ports[i].1, false);

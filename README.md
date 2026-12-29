@@ -19,6 +19,7 @@ memory. PowerShell, Git Bash and Command Prompt work in it too.
 - **Talking instead of typing.** Hold Right Alt and speak English. Your PC makes the text itself.
 - **Your dev server one click away:** open it in the browser, or share it with a private link.
 - **Work and private account side by side**, each with its own sign-in.
+- **Git with a view:** a graph of your commits, commit, push and pull, for every repo in the folder.
 - **Vim keys, if you want them:** in chats, files and your own text. You can change every key.
 
 Measured on 2026-11-03 on one laptop, idle, window in front: Grace itself used 58 MB of memory and

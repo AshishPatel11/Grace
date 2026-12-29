@@ -26,6 +26,8 @@ Microsoft Store as "Grace Terminal".
 | Grace's own question boxes instead of Windows' (`src/dialog.rs`) | Done, t20 |
 | The maximize button made the text blurry | Fixed, t21 |
 | Vim keys (`src/vim*.rs`, `src/filevim.rs`; how they fit together is at the top of `src/vim.rs`) | Done, t22. Not tried yet with the real Claude on the screen |
+| Git page (`src/git*.rs`), look in `docs/graph-options/H2-buttons.png` | Done, t24. Not tried yet: a real sign-in to a server, and "Let Claude write it" with the real Claude |
+| "Update ready" in the sidebar (`src/update.rs`), option B in `docs/update-options/all-options.png` | Done, t23. The real Store part can only be tried with a newer version in the Store |
 | Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` (`src/sleep.rs`) | Done, window tests. How it came out: `docs/sleep-options/built/` |
 | Website | Online |
 
@@ -40,7 +42,7 @@ Microsoft Store as "Grace Terminal".
    cargo test -j 4
    ```
 
-   All 233 unit tests must pass. The window tests: `python tests/window/run_all.py`.
+   All 247 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.

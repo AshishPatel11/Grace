@@ -76,6 +76,8 @@ pub struct Project {
     pub account: String,
     /// Folded in the sidebar.
     pub collapsed: bool,
+    /// Where the Git page opens: 0 in a tab, 1 beside the chat, 2 under it.
+    pub git: u8,
     /// The tab you used last here (Ctrl+Shift+number goes back to it).
     #[serde(skip)]
     pub last: u64,
@@ -174,7 +176,7 @@ fn around(at: usize, by: i32, n: usize) -> usize {
 }
 
 impl App {
-    fn save_projects(&self) {
+    pub(crate) fn save_projects(&self) {
         if let Ok(text) = serde_json::to_string_pretty(&self.projects) {
             // A temp file first, so a crash mid-write never leaves a broken file.
             let tmp = file().with_extension("json.tmp");

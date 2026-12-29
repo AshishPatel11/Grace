@@ -33,6 +33,8 @@ pub struct Config {
     pub restore_tabs: bool,
     /// Windows popup when Claude finishes or needs you while you look elsewhere.
     pub notify_popup: bool,
+    /// Look once a day if there is a newer Grace (update.rs).
+    pub check_updates: bool,
     /// Draw symbols and emoji once and reuse the picture (about 30x faster). Turn off if they look wrong.
     pub fast_symbols: bool,
     /// Open the "Rich input" box under each Claude tab from the start: text is edited
@@ -125,6 +127,7 @@ impl Default for Config {
             cursor_blink: true,
             restore_tabs: true,
             notify_popup: true,
+            check_updates: true,
             fast_symbols: true,
             input_box: false,
             toolbar: true,
@@ -260,6 +263,7 @@ fn default_file_text(cfg: &Config) -> String {
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\
          # voice_language   : like \"en-IN\" for Windows' modern engine. \"\" = Windows' speech language.\n\
          # voice_hold       : hold Right Alt to talk, let go to type it (push to talk).\n\
+         # check_updates    : look once a day if there is a newer Grace. false = never.\n\
          # vim              : true = Vim keys. The arrow next to + turns them on and off, and shows all keys.\n\
          # vim_keys         : your own ones, like half_down = \"<C-j>\". \"Change the Vim keys\" in that menu writes them.\n\
          # devtunnel        : full path of devtunnel.exe (sharing a dev server). \"\" = Grace finds it.\n\
@@ -325,6 +329,9 @@ pub struct SavedPane {
     pub files: Vec<(String, u32)>,
     #[serde(default)]
     pub file: usize,
+    /// The Git page: the repo it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<String>,
 }
 
 /// The open tabs, twice with the same content (saver.rs). The first one that is whole counts.

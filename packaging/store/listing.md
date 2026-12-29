@@ -17,6 +17,7 @@ Grace is a light terminal for people who keep several Claude Code chats open at 
 - Talk instead of typing: hold Right Alt and speak English. Your PC makes the text itself.
 - Your dev server one click away: open it in the browser, or share it with a private link.
 - Work and private account side by side, each with its own sign-in.
+- Git with a view: a graph of your commits, commit, push and pull, for every repo in the folder.
 - Vim keys, if you want them: in chats, files and your own text. You can change every key.
 
 PowerShell, Git Bash and Command Prompt work in it too.
@@ -28,6 +29,12 @@ The answers in a chat come live from an AI (Claude) that runs in Claude Code. Th
 ## Short description
 
 A light terminal for Claude Code on Windows. Every chat in one window, sorted by project.
+
+## What's new (0.1.3)
+
+- Git: a graph of your commits, commit, push, pull and branches, for every repo in the folder.
+- Drag a tab into the page to put it beside or under another one.
+- Grace tells you when an update is ready: a quiet row in the sidebar. You can switch it off.
 
 ## What's new (0.1.2)
 

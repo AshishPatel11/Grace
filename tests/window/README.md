@@ -35,6 +35,8 @@ Needs Python 3 with Pillow, git and Rust. `GT_EXE` points to another `grace.exe`
 | t21 | Maximize, restore and snap: the picture has the size of the window each time |
 | t22 | Vim keys in a shell, in a program that fills the screen (`fake_tui.rs` scrolls like Claude), in files and in Rich input, and the list where you change them. On the same clipboard of its own as t19, so they run one after the other |
 | idle | Frames at rest and time per frame (only numbers) |
+| t23 | The row "Update ready", its card, the dot, GitHub's answer and a played Store. Nothing asks the internet |
+| t24 | The Git page: several repos, the graph, commit, push, pull, branches, a conflict, its place, a restart. Small repos of its own; the server is a folder |
 
 - **Keep the mouse off the test windows.** They open behind the others, but the real mouse still
   counts when it is over one. A check that fails once and then passes is usually that.

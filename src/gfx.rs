@@ -646,6 +646,17 @@ impl Gfx {
         }
     }
 
+    /// Text you type in the letters of buttons and menus.
+    pub fn wrapped_ui(&self, s: &[u16], width: f32) -> Option<IDWriteTextLayout> {
+        unsafe {
+            let l = self.dw.CreateTextLayout(s, &self.ui, width.max(10.0), 100_000.0).ok()?;
+            let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            let _ = l.SetTrimming(&DWRITE_TRIMMING::default(), None);
+            Some(l)
+        }
+    }
+
     /// Text for the typing box, wrapped to `width` (not cached: it changes on every key).
     pub fn wrapped(&self, s: &[u16], width: f32) -> Option<IDWriteTextLayout> {
         unsafe { self.dw.CreateTextLayout(s, &self.boxf, width.max(10.0), 100_000.0).ok() }

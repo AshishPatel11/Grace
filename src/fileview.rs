@@ -740,8 +740,9 @@ impl App {
 
     /// The pane a tab is named after: its chat, not the file next to it.
     pub fn title_pane(&self, t: &crate::app::Tab) -> u64 {
-        if self.is_file(t.focus) {
-            return t.root.leaves().into_iter().find(|id| !self.is_file(*id)).unwrap_or(t.focus);
+        let shows = |id: &u64| self.panes.get(id).is_some_and(|p| p.shows());
+        if shows(&t.focus) {
+            return t.root.leaves().into_iter().find(|id| !shows(id)).unwrap_or(t.focus);
         }
         t.focus
     }

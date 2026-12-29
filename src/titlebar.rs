@@ -48,6 +48,7 @@ impl App {
             || self.ui.plus.contains(x, y)
             || self.ui.menu.contains(x, y)
             || self.ui.sys.contains(x, y)
+            || self.ui.git_place.iter().any(|r| r.contains(x, y))
             || self.side_control(x, y);
         if on_control || self.ui.rename.is_some() {
             HTCLIENT

@@ -1,9 +1,9 @@
 # Privacy
 
-This page says what Grace reads, writes and sends. It was checked against the code on 2026-12-24.
+This page says what Grace reads, writes and sends. It was checked against the code on 2026-12-29.
 
 **In short:** Grace has no tracking, no statistics, no crash reports and no account. There is no server
-of ours. It does not look for updates. It never opens the files with your Claude sign-in.
+of ours. Once a day it looks if there is a newer Grace, and you can switch that off. It never opens the files with your Claude sign-in.
 
 Grace is only the window. **Claude Code runs inside it and talks to Anthropic**, as in any other
 terminal. What it sends is described in
@@ -14,15 +14,19 @@ program you start in a tab.
 
 | What | When | How to stop it |
 |---|---|---|
+| **The question if there is a newer Grace.** It goes to `api.github.com`, which sees your IP address, as with every website you open. No name, no chat and nothing about you is sent along. Grace from the Microsoft Store asks Windows' Store service instead | Once a day, while Grace runs | `check_updates = false` in the [settings](docs/GUIDE.md#settings) |
 | **The speech model is downloaded.** Three files, about 160 MB, from `github.com` and `huggingface.co`. They see your IP address, as with every download. Nothing about you is sent along | Only when you click the mic button or press Ctrl+Shift+M and the files are not there yet. It happens once. The bigger model has 488 MB | Do not click the mic, or use Windows' own engine: `voice_engine = "offline"` |
 | **A dev server you share.** What visitors ask for and what your server answers goes through Microsoft's servers. While you share, a tunnel with a random name is on your Microsoft or GitHub account for dev tunnels. The tool `devtunnel` sends its own usage data to Microsoft | Only after you click Share. "Anyone with the link" asks once more | Do not share, or click Stop sharing. It also stops when the tab or Grace closes |
 | **Your voice**, but only with Windows' online speech engine | Only if you set `voice_engine` to `modern`, `windows` or `win+h`. The normal engine works on your PC | Keep `voice_engine = "auto"`, or use `offline` |
 | **Paths on other computers.** When a path like `\\server\folder\picture.png` stands in a chat, Windows can contact that computer to look for the file. It can also sign in there with your Windows account | Only when you open it | Do not open it |
+| **Your changes, for the words of a commit.** Claude Code gets the changes of the ticked files and sends them to Anthropic, like in a chat. It gets no tools, and the chat is not kept | Only when you click "Let Claude write it" | Write the words yourself |
+| **Fetch, pull and push** on the Git page. Your own `git` talks to your own server | Only when you click it | Do not click it |
 | **A link you open** | When you open it. Your browser does the rest | |
 
 That is the whole list. How it was checked: Grace's code has no part that opens an internet connection.
 The finished `grace.exe` does not load Windows' files for internet connections (`ws2_32`, `winhttp`,
-`wininet`). It reaches the internet only through other programs: Windows' `curl` for the download,
+`wininet`). It reaches the internet only through other programs: Windows' `curl` for the download
+and the question for updates, Windows' Store service,
 `devtunnel`, Windows' speech engine, and your browser.
 
 ## What Grace reads
@@ -32,7 +36,7 @@ The finished `grace.exe` does not load Windows' files for internet connections (
 | Claude Code's list of running chats, `sessions` in its folder `.claude` | To show which chat works, waits or is done. Once a second |
 | Claude Code's chat logs, `projects` in the same folder | Titles, code blocks, pasted pictures. The search over old chats reads all of them, when you open it |
 | Claude Code's `settings.json` | To see if it runs full-screen, and to copy a short list of harmless settings when you add an account |
-| The files of your project, and git's own files | To show files, changes and the last commit |
+| The files of your project, and git's own files | To show files, changes, commits and branches. The Git page looks again every few seconds while you see it |
 | Chrome's file `Local State` | The names of your Chrome profiles, for the menu that gives each account a profile. When you open a menu that shows them. Nothing else of Chrome is read |
 | The clipboard | When you paste: text, pictures, and the paths of copied files. A copy of a pasted picture stays in memory, so that Grace can show it small |
 | The microphone | Only while the mic is on: when you hold Right Alt, after you press the mic button, or when a program on your PC asks for it through the [local pipe](SECURITY.md#the-local-pipe) |
@@ -58,6 +62,7 @@ start it copies the settings of a normal Grace on the same PC.
 | `projects.json` | Names, colours and order of the projects |
 | `accounts.json`, `chat_accounts.json`, `removed_accounts.json` | The names of your accounts, their folders, and which chat uses which. No passwords and no sign-ins |
 | `limits.json` | The last numbers of your plan limits |
+| `update.json` | When GitHub was asked for a newer Grace, and its answer |
 | `claude-status.json` | The small settings file that Grace gives to Claude Code for its status line |
 | `recent_folders.json`, `recent_files.json` | The last 8 folders and 40 files |
 | **`chat_index.json`** | **For the search over old chats: titles and parts of your chats as plain text**, up to 32 KB of your words and 32 KB of Claude's for each chat |

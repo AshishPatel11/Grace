@@ -115,7 +115,13 @@ fn git_diff(root: &Path, path: &str) -> Option<String> {
 }
 
 /// The lines to show for one changed file.
-fn load(root: &Path, f: &Changed) -> Vec<DLine> {
+fn load(root: &Path, f: &Changed, commit: Option<&(Option<String>, String, String)>) -> Vec<DLine> {
+    if let Some((parent, id, _)) = commit {
+        return match crate::git::commit_diff(root, parent.as_deref(), id, &f.path) {
+            Some(d) if !d.trim().is_empty() => parse_unified(&d),
+            _ => vec![line(Kind::Note, None, None, "No changes in the text of this file.")],
+        };
+    }
     if f.status == "??" {
         return match std::fs::read(root.join(&f.path)) {
             Ok(b) => new_file_lines(&String::from_utf8_lossy(&b)),
@@ -131,6 +137,8 @@ fn load(root: &Path, f: &Changed) -> Vec<DLine> {
 
 pub struct DiffView {
     pub root: PathBuf,
+    /// Of this commit (its parent, id, words). None: since the last commit.
+    pub commit: Option<(Option<String>, String, String)>,
     pub files: Vec<Changed>,
     pub cur: usize,
     pub lines: Vec<DLine>,
@@ -162,8 +170,15 @@ impl App {
             self.show_toast("Nothing changed since the last commit.".into());
             return;
         }
-        let lines = load(&root, &files[0]);
-        self.ui.diff = Some(DiffView { root, files, cur: 0, lines, top: 0, page: 30, card: Rect::default(), rows: Vec::new() });
+        self.show_diff_of(root, files, 0, None);
+    }
+
+    /// The viewer with these files, `cur` open.
+    pub fn show_diff_of(&mut self, root: PathBuf, files: Vec<Changed>, cur: usize, commit: Option<(Option<String>, String, String)>) {
+        let cur = cur.min(files.len().saturating_sub(1));
+        let Some(f) = files.get(cur) else { return };
+        let lines = load(&root, f, commit.as_ref());
+        self.ui.diff = Some(DiffView { root, commit, files, cur, lines, top: 0, page: 30, card: Rect::default(), rows: Vec::new() });
         self.invalidate();
     }
 
@@ -173,7 +188,7 @@ impl App {
             return;
         }
         v.cur = i;
-        v.lines = load(&v.root, &v.files[i]);
+        v.lines = load(&v.root, &v.files[i], v.commit.as_ref());
         v.top = 0;
         self.invalidate();
     }
@@ -242,7 +257,11 @@ impl App {
         let head_h = (40.0 * s).round();
         let repo = crate::folders::short_name(&v.root.to_string_lossy());
         let n = v.files.len();
-        let title = format!("Changes in {repo} since the last commit · {n} file{}", if n == 1 { "" } else { "s" });
+        let of = match &v.commit {
+            Some((_, id, words)) => format!("{}  {words}", crate::gitview::short(id)),
+            None => format!("Changes in {repo} since the last commit"),
+        };
+        let title = format!("{of} · {n} file{}", if n == 1 { "" } else { "s" });
         g.text(&title, &g.ui_bold, Rect::new(card.x + pad, card.y, card.w / 2.0, head_h), TEXT);
         let keys = "←→ file · ↑↓ wheel PgUp PgDn scroll · Enter open file · Esc close";
         let kw = g.measure(keys, &g.ui_small);

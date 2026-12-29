@@ -121,6 +121,8 @@ pub enum Drag {
     TabClose { tab: u64, middle: bool },
     /// Selecting text in a file pane, and a press on the × of one of its files (fileview.rs).
     File(u64),
+    /// Selecting text in the message of the Git page.
+    GitText(u64),
     FileClose { pane: u64, i: usize, middle: bool },
 }
 
@@ -233,6 +235,15 @@ pub struct Ui {
     pub chrome: crate::chrome::ChromeUi,
     /// Vim keys (vim.rs).
     pub vim: crate::vim::VimUi,
+    pub update: crate::update::UpdateUi,
+    /// The three buttons that say where the Git page stands (gitplace.rs).
+    pub git_place: [Rect; 3],
+    /// What the lines of the page's open menu do.
+    pub git_picks: Vec<crate::gitview::Pick>,
+    /// A tab is held over this pane, near this edge.
+    pub drop: Option<(u64, crate::gitplace::Edge)>,
+    /// The tab that was open before the one you pressed.
+    pub drag_from: Option<u64>,
     /// Questions with buttons (dialog.rs).
     pub asks: crate::dialog::Asks,
     /// The card of a shared port (sharecard.rs).
@@ -265,6 +276,8 @@ pub const SETTINGS: u32 = 104;
 pub const RELOAD: u32 = 105;
 pub const VIM: u32 = 106;
 pub const VIM_KEYS: u32 = 107;
+pub const UPDATE: u32 = 108;
+pub const GIT: u32 = 109;
 
 pub enum Deferred {
     Menu { items: Vec<(u32, String)>, x: i32, y: i32, ctx: MenuCtx },
@@ -286,6 +299,8 @@ pub enum MenuCtx {
     Link,
     /// A "localhost:3000" button: its pane and port (share.rs).
     Port(u64, u16),
+    /// The Git page (gitview.rs).
+    Git(u64),
 }
 
 /// What happens when a question (dialog.rs) is answered with yes.
@@ -304,6 +319,8 @@ pub enum Confirmed {
     RemoveAccount(String),
     /// Open the normal account's settings file.
     OpenClaudeSettings,
+    /// The Git page does this in that repo (gitview.rs).
+    Git(u64, std::path::PathBuf, Box<crate::git::Do>),
 }
 
 pub struct App {
@@ -502,6 +519,12 @@ impl App {
                     self.panes.insert(id, p);
                     return Node::Leaf(id);
                 }
+                if let Some(repo) = &sp.git {
+                    p.git = Some(Box::new(crate::gitview::GitView::new(sp.cwd.as_deref().unwrap_or(repo), Some(repo.clone()))));
+                    self.panes.insert(id, p);
+                    self.git_start(id);
+                    return Node::Leaf(id);
+                }
                 p.dormant = Some(Dormant {
                     claude_session: chat,
                     claude_name: sp.claude_name.clone(),
@@ -573,6 +596,7 @@ impl App {
                     without_chat,
                     files,
                     file,
+                    git: p.git.as_ref().map(|g| g.save()),
                 })
             }
             Node::Split { vertical, ratio, a, b } => SavedNode::Split {
@@ -721,7 +745,7 @@ impl App {
         let (profile, cwd, account) = {
             let p = &self.panes[&target];
             // Next to a file: a new chat (or your default program).
-            (if p.file.is_some() { self.cfg.default_profile.clone() } else { p.profile.clone() }, p.cwd.clone(), p.account.clone())
+            (if p.shows() { self.cfg.default_profile.clone() } else { p.profile.clone() }, p.cwd.clone(), p.account.clone())
         };
         let id = self.add_pane(&profile, cwd);
         if let Some(p) = self.panes.get_mut(&id) {
@@ -1237,6 +1261,10 @@ impl App {
         let grab = (48.0 * s).round();
         let gap = (4.0 * s).round();
         let room = w - left - 2.0 * btn - 16.0 * s - caps - grab;
+        // Where the Git page stands: three small buttons, when there is room.
+        let place_w = self.git_place_room();
+        let place_w = if room - place_w < 200.0 * s { 0.0 } else { place_w };
+        let room = room - place_w;
         // The RAM meter goes first when the window is narrow.
         let sys_w = if room - sys_w < 220.0 * s { 0.0 } else { sys_w };
         let mut shown = self.strip_tabs();
@@ -1269,6 +1297,7 @@ impl App {
         self.ui.plus = Rect::new(x + 4.0 * s, by, btn, btn);
         self.ui.menu = Rect::new(self.ui.plus.right(), by, (18.0 * s).round(), btn);
         self.ui.sys = Rect::new(w - caps - sys_w - 12.0 * s, top, sys_w, h);
+        self.git_place_layout(self.ui.sys.x - 14.0 * s, place_w);
         self.layout_caption();
     }
 
@@ -1282,7 +1311,7 @@ impl App {
             return side;
         }
         if y >= self.bar_h() {
-            if let Some(k) = self.file_hover_key(x, y) {
+            if let Some(k) = self.git_hover_key(x, y).or_else(|| self.file_hover_key(x, y)) {
                 return k;
             }
             return match self.tool_hover_key(x, y) {
@@ -1292,6 +1321,9 @@ impl App {
         }
         if let Some(i) = self.ui.tabs.iter().position(|t| t.rect.contains(x, y)) {
             return self.tabs.get(i).map_or(0, |t| t.id | 2 << 40);
+        }
+        if let Some(k) = self.git_place_hover(x, y) {
+            return k;
         }
         if self.ui.plus.contains(x, y) {
             return 3 << 40;
@@ -1343,7 +1375,7 @@ impl App {
     /// "busy", "asking", "idle", "shell" (no Claude), "sleeping", "exited".
     pub fn tab_status(&self, idx: usize) -> &'static str {
         let leaves = self.tabs[idx].root.leaves();
-        let ps: Vec<&Pane> = leaves.iter().filter_map(|id| self.panes.get(id)).filter(|p| p.file.is_none()).collect();
+        let ps: Vec<&Pane> = leaves.iter().filter_map(|id| self.panes.get(id)).filter(|p| !p.shows()).collect();
         if ps.iter().any(|p| p.claude_status() == Some("asking")) {
             return "asking";
         }
@@ -1434,7 +1466,7 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             // A chat says its status again and again. `on_status` knows whether it is new.
             let status = matches!(&ev, AppEvent::Ipc(r) if r.json["cmd"] == "status");
-            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_) | AppEvent::Asleep(..)) {
+            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_) | AppEvent::Update(_) | AppEvent::Git(_) | AppEvent::Asleep(..)) {
                 paint = true;
             }
             match ev {
@@ -1471,6 +1503,8 @@ impl App {
                 AppEvent::File(ev) => paint |= self.on_file(ev),
                 AppEvent::Projects(news) => paint |= self.on_project_news(news),
                 AppEvent::Share(ev) => paint |= self.on_share(ev),
+                AppEvent::Update(ev) => paint |= self.on_update(ev),
+                AppEvent::Git(ev) => paint |= self.on_git(ev),
                 AppEvent::Asleep(id, chat, question, used) => paint |= self.on_asleep(id, chat, question, used),
             }
         }
@@ -1576,6 +1610,8 @@ impl App {
             }
         }
         self.share_tick();
+        self.update_tick();
+        self.git_tick();
         self.accounts_tick();
         self.save_tick();
         for (ti, t) in self.tabs.iter_mut().enumerate() {
@@ -1726,6 +1762,17 @@ impl App {
             }
             "box" => self.box_state(),
             "vim" => self.vim_state(),
+            "update" => self.update_state(),
+            // The Git page: {"cmd":"git"} says what it shows, "do":"open" opens it, "place":1 moves it.
+            "git" => {
+                if j.get("do").and_then(|v| v.as_str()) == Some("open") {
+                    self.open_git();
+                }
+                if let (Some(p), Some((id, _))) = (j.get("place").and_then(|v| v.as_u64()), self.git_here()) {
+                    self.git_place(id, (p as usize).min(2));
+                }
+                self.git_state()
+            }
             // Draws now. Windows never asks a window on the tests' hidden desktop to draw.
             "frame" if crate::dev() => {
                 self.paint();
@@ -2214,6 +2261,9 @@ impl App {
         if let Some(used) = self.vim_card_key(vk, ctrl, shift, alt) {
             return used;
         }
+        if self.update_card_open() && self.update_card_key(vk, ctrl, shift, alt) {
+            return true;
+        }
         if self.share_card_open() && self.share_card_key(vk, ctrl && !alt, shift) {
             return true;
         }
@@ -2280,6 +2330,10 @@ impl App {
             }
         }
 
+        // The Git page: its list and what you type in it.
+        if self.git_key(vk, ctrl, shift, alt) {
+            return true;
+        }
         // Vim keys for an open file, and to read a chat (vim.rs).
         if let Some(used) = self.vim_key(vk, ctrl, shift, alt) {
             return used;
@@ -2304,6 +2358,7 @@ impl App {
             match vk {
                 0x41 => self.go_to_needing(), // A: the next chat that needs you
                 0x42 => self.toggle_side(),   // B: the project sidebar
+                0x47 => self.open_git(),      // G
                 0x31..=0x39 => self.go_to_project((vk - 0x31) as usize),
                 0x49 => self.box_toggle(), // I
                 0x4D => self.toggle_voice(), // M: the mic
@@ -2497,7 +2552,7 @@ impl App {
             }
             return;
         }
-        if self.vim_char(&s) || self.focused_pane().is_some_and(|p| p.dormant.is_some()) || self.box_char(&s, sys) {
+        if self.git_char(&s) || self.vim_char(&s) || self.focused_pane().is_some_and(|p| p.dormant.is_some()) || self.box_char(&s, sys) {
             return;
         }
         if sys {
@@ -2789,12 +2844,16 @@ impl App {
         items.push((100, "Bring in chats open in other windows".into()));
         items.push((102, "Find an old chat…\tCtrl+Shift+P".into()));
         items.push((103, "Open a file…\tCtrl+P".into()));
+        items.push((GIT, "Git\tCtrl+Shift+G".into()));
         if self.cfg.vim {
             items.push((VIM_KEYS, "Change the Vim keys…".into()));
         }
         items.push((VIM, if self.cfg.vim { "Turn off Vim keys" } else { "Turn on Vim keys" }.into()));
         items.push((SETTINGS, "Open settings\tCtrl+,".into()));
         items.push((RELOAD, "Reload settings".into()));
+        if let Some(t) = self.update_words() {
+            items.push((UPDATE, t));
+        }
         let (x, y) = self.to_screen(r.x, r.bottom() + self.s(4.0));
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Profiles });
     }
@@ -2840,6 +2899,14 @@ impl App {
                     self.zoom(0.0);
                     return;
                 }
+                if cmd == GIT {
+                    self.open_git();
+                    return;
+                }
+                if cmd == UPDATE {
+                    self.update_open();
+                    return;
+                }
                 if cmd == VIM {
                     self.vim_switch(!self.cfg.vim);
                     return;
@@ -2867,6 +2934,7 @@ impl App {
                 }
             }
             MenuCtx::Project => self.project_command(cmd),
+            MenuCtx::Git(id) => self.git_place_command(id, cmd),
             MenuCtx::Link => self.link_command(cmd),
             MenuCtx::Tab(id) if cmd >= crate::accounts::PICK_BASE => {
                 if let Some(i) = self.tab_by_id(id) {
@@ -2938,7 +3006,7 @@ impl App {
                 self.activate(i);
                 let (p, cwd, account) = self
                     .focused_pane()
-                    .map(|p| (if p.file.is_some() { self.cfg.default_profile.clone() } else { p.profile.clone() }, p.cwd.clone(), Some(p.account.clone())))
+                    .map(|p| (if p.shows() { self.cfg.default_profile.clone() } else { p.profile.clone() }, p.cwd.clone(), Some(p.account.clone())))
                     .unwrap_or((self.cfg.default_profile.clone(), None, None));
                 self.new_tab_as(&p, cwd, account);
             }
@@ -3002,6 +3070,13 @@ impl App {
         if self.file_menu(id, x, y) {
             return;
         }
+        if self.is_git(id) {
+            let (mx, my) = self.ui.mouse;
+            if !self.git_right_click(id, mx, my) {
+                self.git_place_menu(id, x, y);
+            }
+            return;
+        }
         let mut items = vec![(1, "Copy\tCtrl+C".to_string()), (2, "Paste\tCtrl+V".into())];
         // With text selected: "Ask Claude about this" > a Claude tab (ask.rs).
         items.extend(self.ask_menu_items(id));
@@ -3054,6 +3129,7 @@ impl App {
             Confirmed::ContinueWith(id, chat, account) => self.continue_with(id, chat, account),
             Confirmed::RemoveAccount(id) => self.remove_account(&id),
             Confirmed::OpenClaudeSettings => self.open_claude_settings(),
+            Confirmed::Git(id, root, what) => self.git_agreed(id, root, *what),
             Confirmed::ResumeAnyway(id) => {
                 if let Some(d) = self.panes.get_mut(&id).and_then(|p| p.dormant.as_mut()) {
                     d.elsewhere = None;
@@ -3132,7 +3208,7 @@ impl App {
     /// A press while something is open on top: it goes there. Returns true when it did.
     fn press_on_top(&mut self, x: f32, y: f32, button: u8) -> bool {
         // A picture opened big: a click anywhere closes it.
-        if self.ask_mouse(x, y, button, true) || self.vim_card_mouse(x, y, button) || self.close_modal() || self.menu_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
+        if self.ask_mouse(x, y, button, true) || self.vim_card_mouse(x, y, button) || self.close_modal() || self.menu_mouse_down(x, y, button) || self.update_card_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
             return true;
         }
         if self.ui.finder.is_some() {
@@ -3226,6 +3302,9 @@ impl App {
             self.vim_click(id, r, x, y);
             return;
         }
+        if self.git_mouse_down(id, x, y, button, count, key(VK_SHIFT)) {
+            return;
+        }
         if self.panes.get(&id).is_some_and(|p| p.dormant.is_some()) {
             if button == 0 && !self.setup_link_click(id, x, y) {
                 self.resume(id);
@@ -3314,6 +3393,9 @@ impl App {
     }
 
     fn bar_click(&mut self, x: f32, y: f32, button: u8) {
+        if button == 0 && self.git_place_click(x, y) {
+            return;
+        }
         for (i, t) in self.ui.tabs.clone().iter().enumerate() {
             if !t.rect.contains(x, y) {
                 continue;
@@ -3339,6 +3421,9 @@ impl App {
                     }
                     self.ui.clicks = (now, x, y, 1);
                     let tab = self.tabs[i].id;
+                    if i != self.active {
+                        self.ui.drag_from = Some(self.tabs[self.active].id);
+                    }
                     self.activate(i);
                     self.ui.drag = Drag::Tab { tab, start_x: x, moved: false };
                     unsafe { SetCapture(self.hwnd) };
@@ -3398,10 +3483,13 @@ impl App {
                 return;
             }
             Drag::Tab { tab, start_x, moved } => {
-                if !moved && (x - start_x).abs() < self.s(6.0) {
+                if !moved && (x - start_x).abs() < self.s(6.0) && y < self.bar_h() + self.s(6.0) {
                     return;
                 }
                 self.ui.drag = Drag::Tab { tab, start_x, moved: true };
+                if self.tab_over_page(tab, x, y) {
+                    return;
+                }
                 let Some(idx) = self.tab_by_id(tab) else { return };
                 // Tabs move inside their project.
                 let mate = |i: usize| self.tabs.get(i).is_some_and(|t| t.group == self.tabs[idx].group) && self.ui.tabs[i].rect.w > 0.0;
@@ -3477,12 +3565,16 @@ impl App {
                 self.file_drag(id, x, y);
                 return;
             }
+            Drag::GitText(id) => {
+                self.git_text_drag(id, x, y);
+                return;
+            }
             // In the sidebar: done above.
             Drag::Project { .. } | Drag::SideTab { .. } | Drag::Sidebar => return,
             Drag::None => {}
         }
         // A question or the card of a shared port is open: only its buttons react.
-        if self.ask_hover(x, y) || self.vim_card_hover(x, y) || self.share_card_hover(x, y) {
+        if self.ask_hover(x, y) || self.vim_card_hover(x, y) || self.update_card_hover(x, y) || self.share_card_hover(x, y) {
             return;
         }
         // A menu is open: only its lines react.
@@ -3616,6 +3708,7 @@ impl App {
             return;
         }
         match drag {
+            Drag::Tab { tab, .. } if self.tab_drop(tab) => return,
             Drag::File(_) if self.cfg.copy_on_select => self.copy(),
             Drag::Pending { link: Some(target), .. } => {
                 // A click on a link: its menu, where the mouse is.
@@ -3760,14 +3853,14 @@ impl App {
         if self.asking() || self.vim_card_wheel(delta) || self.menu_wheel(x, y, delta) {
             return;
         }
-        if self.share_card_open() || self.chrome_note_open() || self.ui.name_box.is_some() || self.finder_wheel(delta) || self.find_file_wheel(delta) || self.diff_wheel(delta) {
+        if self.update_card_open() || self.share_card_open() || self.chrome_note_open() || self.ui.name_box.is_some() || self.finder_wheel(delta) || self.find_file_wheel(delta) || self.diff_wheel(delta) {
             return;
         }
         if self.side_wheel(x, delta) || self.box_wheel(x, y, delta) {
             return;
         }
         let Some((id, r)) = self.pane_at(x, y) else { return };
-        if self.file_wheel(id, delta, key(VK_SHIFT)) {
+        if self.git_wheel(id, x, y, delta) || self.file_wheel(id, delta, key(VK_SHIFT)) {
             return;
         }
         let Some(p) = self.panes.get_mut(&id) else { return };
@@ -3946,7 +4039,7 @@ impl App {
         if self.menu_open() {
             return 0;
         }
-        if let Some(c) = self.share_card_cursor(x, y).or_else(|| self.chrome_note_cursor(x, y)) {
+        if let Some(c) = self.update_card_cursor(x, y).or_else(|| self.share_card_cursor(x, y)).or_else(|| self.chrome_note_cursor(x, y)) {
             return c;
         }
         if let Some(c) = self.find_file_cursor(x, y) {
@@ -3969,7 +4062,7 @@ impl App {
         if self.ui.modal.is_some() {
             return 0;
         }
-        if let Some(c) = self.file_cursor(x, y) {
+        if let Some(c) = self.git_cursor(x, y).or_else(|| self.file_cursor(x, y)) {
             return c;
         }
         if let Some(b) = self.box_at(x, y) {

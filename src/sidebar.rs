@@ -86,6 +86,7 @@ pub enum Mark {
     New,
     Terminal,
     File,
+    Git,
 }
 
 /// "2m", "3h", "4d"; nothing in the first minute.
@@ -337,6 +338,7 @@ impl App {
             self.side.foot = Rect::default();
             self.side.list = Rect::default();
             self.limits.rect = Rect::default();
+            self.ui.update.row = Rect::default();
             self.side.big = here;
             self.side.grow = None;
             return;
@@ -355,6 +357,7 @@ impl App {
         let foot = end;
         let end = self.layout_limits(end, top, self.s(AIR), w - 2.0 * self.s(AIR));
         self.side.foot = Rect::new(self.s(AIR + INSET), foot + self.s(5.0), w - 2.0 * self.s(AIR + INSET), self.s(PANEL_FOOT - 10.0));
+        let end = self.layout_update(end, top, self.s(AIR + INSET), w - 2.0 * self.s(AIR + INSET));
         self.side.list = Rect::new(0.0, top, w, (end - top).max(0.0));
 
         // Another project is open now: its card grows, the one before gets calm again.
@@ -561,7 +564,7 @@ impl App {
 
     /// Something is open on top of the window (chat finder, file box, account name, Chrome note, changes, a big picture).
     pub fn side_covered(&self) -> bool {
-        self.asking() || self.ui.vim.card.is_some() || self.chrome_note_open() || self.ui.name_box.is_some() || self.ui.finder.is_some() || self.ui.find_file.is_some() || self.ui.diff.is_some() || self.ui.modal.is_some()
+        self.asking() || self.update_card_open() || self.ui.vim.card.is_some() || self.chrome_note_open() || self.ui.name_box.is_some() || self.ui.finder.is_some() || self.ui.find_file.is_some() || self.ui.diff.is_some() || self.ui.modal.is_some()
     }
 
     fn on_side_edge(&self, x: f32, y: f32) -> bool {
@@ -591,6 +594,8 @@ impl App {
             KEY_FOOT
         } else if self.limits.rect.contains(x, y) {
             self.limits_hover_key(x, y)
+        } else if self.update_hover_key(x, y) != 0 {
+            self.update_hover_key(x, y)
         } else {
             self.side_row(x, y).map_or(0, |r| r.id)
         }
@@ -621,7 +626,7 @@ impl App {
             self.pick_folder_for_claude();
             return true;
         }
-        if self.limits_mouse_down(x, y, button) {
+        if self.limits_mouse_down(x, y, button) || self.update_mouse_down(x, y, button) {
             return true;
         }
         let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
@@ -773,7 +778,9 @@ impl App {
                 let panes = || t.root.leaves().into_iter().filter_map(|id| self.panes.get(&id));
                 if panes().any(|p| p.is_claude()) {
                     Mark::New
-                } else if panes().all(|p| p.file.is_some()) {
+                } else if panes().all(|p| p.git.is_some()) {
+                    Mark::Git
+                } else if panes().all(|p| p.shows()) {
                     Mark::File
                 } else {
                     Mark::Terminal
@@ -822,6 +829,7 @@ impl App {
             Mark::New => "New chat".into(),
             Mark::Terminal => "Terminal".into(),
             Mark::File => "File".into(),
+            Mark::Git => "Commits and branches".into(),
         }
     }
 
@@ -851,6 +859,13 @@ impl App {
             Mark::Terminal => {
                 g.stroke(&[p(-4.5, -3.0), p(-1.5, 0.0), p(-4.5, 3.0)], 1.4 * s, quiet, a);
                 g.stroke(&[p(0.5, 3.2), p(4.5, 3.2)], 1.4 * s, quiet, a);
+            }
+            Mark::Git => {
+                g.stroke(&[p(-2.6, -2.6), p(-2.6, 2.6)], 1.2 * s, quiet, a);
+                g.stroke(&[p(3.0, -1.4), p(2.6, 0.6), p(0.6, 1.6), p(-2.0, 2.4)], 1.2 * s, quiet, a);
+                for (x, y) in [p(-2.6, -4.2), p(-2.6, 4.2), p(3.0, -3.0)] {
+                    g.ring(x, y, 1.6 * s, 1.2 * s, quiet, a);
+                }
             }
             Mark::File => {
                 g.stroke(&[p(-3.8, -5.0), p(1.2, -5.0), p(3.8, -2.4), p(3.8, 5.0), p(-3.8, 5.0), p(-3.8, -5.0)], 1.2 * s, quiet, a);
@@ -923,6 +938,7 @@ impl App {
         g.outline(i, 2.5 * s, c, 1.2 * s);
         let x = i.x + (5.0 * s).round();
         g.line(x, i.y, x, i.bottom(), 1.2 * s, c);
+        self.paint_update_dot(r);
     }
 
     /// Where the cards start: under the panel's first line.
@@ -1045,6 +1061,7 @@ impl App {
         }
 
         self.paint_limits();
+        self.paint_update_row(MARK_X.0, NAME_X.0);
         // The panel's last line: open another folder.
         let foot = self.side.foot;
         g.fill_a(Rect::new(panel.x + 1.0, foot.y - 5.0 * s, panel.w - 2.0, 1.0), WHITE, 0.07);

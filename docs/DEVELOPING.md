@@ -65,9 +65,11 @@ cargo test
 | `voice.rs`, `whisper.rs` | The mic. The download and the speech engine |
 | `fileview.rs`, `filetext.rs`, `syntax.rs`, `filefind.rs` | A file in a pane, its text and colours, Ctrl+P |
 | `changes.rs`, `diffview.rs` | What changed in the git folder |
+| `git.rs`, `gitview.rs`, `gitplace.rs` | The Git page: running git and the lines of the graph, the page, and where it stands |
 | `finder.rs`, `folders.rs` | Search over old chats. Claude in another folder |
 | `accounts.rs`, `chrome.rs`, `limits.rs` | Accounts and moving a chat, Chrome profiles, limits and model |
 | `share.rs`, `sharecard.rs` | Sharing a dev server, and its card |
+| `update.rs` | Looks for a newer Grace: the row in the sidebar and its card |
 | `setup.rs`, `missing.rs` | The installer inside `grace.exe`. What a tab shows when Claude Code or git is not there |
 | `sleep.rs` | The page of a sleeping tab, and what you asked last in its chat |
 | `config.rs`, `saver.rs` | Settings. The open tabs on disk |
@@ -114,6 +116,8 @@ It knows all commands from the [guide](GUIDE.md#scripts-the-local-pipe), and the
 | `{"cmd":"voice","wav":"C:/say.wav"}` | The mic listens to a file. `wav` works in the test copy only |
 | `{"cmd":"voice_hold","down":true}`, `{"cmd":"voice_state"}`, `{"cmd":"voice_heard","text":"…"}` | Right Alt, what was heard, pretend it heard something |
 
+`GRACE_UPDATE` plays the answer to "is there a newer Grace?" (see the top of `update.rs`). The test copy never
+asks for real.
 `GRACE_DEVTUNNEL` names a stand-in for the sharing tool. Then nothing opens or is copied for real.
 `grace --dev --status` with Claude's JSON on its input is what Claude itself runs. `GRACE_PANE` says for which
 pane.
@@ -132,7 +136,8 @@ pane.
 1. Put the new version in `Cargo.toml`. Run the unit tests and the window tests on your own PC.
 2. Push a tag with the same version, like `v0.2.0`. GitHub then builds `grace.exe`, makes its SHA-256 file and
    puts both in a draft that nobody else sees ([release.yml](../.github/workflows/release.yml)).
-3. Try the file from the draft, write what is new, and publish it.
+3. Try the file from the draft, write what is new, and publish it. Everybody's Grace shows the first four
+   lines that begin with "- " on its update card, so keep them short and simple.
 
 Every push and pull request runs the unit tests and a release build
 ([test.yml](../.github/workflows/test.yml)). It also checks that `grace.exe` needs only Windows' own files.

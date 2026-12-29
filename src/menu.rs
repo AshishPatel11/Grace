@@ -568,7 +568,7 @@ impl App {
             MenuCtx::Pane(_) => named(&[(1, "Copy"), (2, "Paste"), (3, "Split right"), (4, "Split down")]),
             MenuCtx::Folder(_) => named(&[(4, "Open file"), (1, "Other folder"), (2, "Explorer"), (3, "Copy path")]),
             MenuCtx::Profiles => named(&[(101, "Open folder"), (103, "Open file"), (102, "Old chats"), (crate::app::SETTINGS, "Settings")]),
-            MenuCtx::Link => Vec::new(),
+            MenuCtx::Link | MenuCtx::Git(_) => Vec::new(),
             MenuCtx::Port(_, port) => crate::share::quick(self.share_of(port)),
         }
     }
@@ -602,7 +602,7 @@ impl App {
             }
             MenuCtx::Link => self.ui.menu_link.as_ref().map(crate::linkmenu::head),
             MenuCtx::Port(_, port) => Some(Head { tile: Tile::Glyph('\u{E774}'), title: format!("localhost:{port}"), sub: crate::share::in_short(self.share_of(port)).into() }),
-            MenuCtx::Profiles => None,
+            MenuCtx::Profiles | MenuCtx::Git(_) => None,
         }
     }
 
@@ -673,6 +673,8 @@ impl App {
                 crate::app::SETTINGS => '\u{E713}',
                 crate::app::RELOAD => '\u{E72C}',
                 crate::app::VIM | crate::app::VIM_KEYS => '\u{E765}',
+                crate::app::UPDATE => '\u{E896}',
+                crate::app::GIT => '\u{E71B}',
                 100 => '\u{E896}',
                 101 => '\u{E838}',
                 102 => '\u{E81C}',
@@ -685,6 +687,11 @@ impl App {
                 },
             },
             MenuCtx::Link => return Ink::None,
+            MenuCtx::Git(_) => match id {
+                1004 => '\u{E72C}',
+                1005 => '\u{E711}',
+                _ => return Ink::None,
+            },
             MenuCtx::Port(..) => return crate::share::ink(id),
         };
         Ink::Glyph(glyph)

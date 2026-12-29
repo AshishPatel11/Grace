@@ -95,6 +95,8 @@ pub enum AppEvent {
     Projects(crate::sidebar::ProjectNews),
     /// News from the tool that shares a port (see share.rs).
     Share(crate::share::ShareEvent),
+    Update(crate::update::UpdateEvent),
+    Git(crate::gitview::GitEvent),
     /// What you asked last in the chat of a sleeping pane, and when it was used (sleep.rs).
     Asleep(u64, String, Option<String>, Option<std::time::SystemTime>),
 }
@@ -403,10 +405,17 @@ pub struct Pane {
     pub chat_bottom: Option<usize>,
     /// Files instead of a program (fileview.rs).
     pub file: Option<Box<crate::fileview::FileView>>,
+    /// The Git page instead of a program (gitview.rs).
+    pub git: Option<Box<crate::gitview::GitView>>,
 }
 
 impl Pane {
     /// Is Claude running here (so the typing box makes sense)?
+    /// It only shows something (files, Git), and runs no program.
+    pub fn shows(&self) -> bool {
+        self.file.is_some() || self.git.is_some()
+    }
+
     pub fn is_claude(&self) -> bool {
         self.live.as_ref().is_some_and(|l| self.stats.claude.is_some() || crate::config::Config::is_claude_command(&l.cmd))
     }
@@ -446,6 +455,7 @@ impl Pane {
             selmem: Default::default(),
             chat_bottom: None,
             file: None,
+            git: None,
         }
     }
 
@@ -468,6 +478,9 @@ impl Pane {
     pub fn display_title(&self) -> String {
         if let Some(f) = &self.file {
             return f.title();
+        }
+        if self.git.is_some() {
+            return "Git".into();
         }
         if let Some(d) = &self.dormant {
             if let Some(n) = &d.claude_name {

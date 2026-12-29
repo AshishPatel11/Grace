@@ -292,7 +292,7 @@ impl App {
         for (id, r) in &panes {
             self.gfx.clip(*r);
             let pics = self.paint_pane(*id, *r, Some(*id) == focus);
-            if multi && Some(*id) != focus && !self.is_file(*id) {
+            if multi && Some(*id) != focus && !self.panes.get(id).is_some_and(|p| p.shows()) {
                 self.gfx.fill_a(*r, BG, 0.28);
             }
             // Thumbnails float over the pane's right edge, on empty space only.
@@ -315,9 +315,11 @@ impl App {
                 self.gfx.fill(Rect::new(d.rect.x, d.rect.cy().round() - 0.5, d.rect.w, 1.0), c);
             }
         }
+        self.paint_drop();
         self.paint_search();
         self.gfx.card_edge(page, self.s(10.0), BAR, PAGE_EDGE);
         self.paint_bar();
+        self.paint_git_place();
         self.paint_side();
         self.paint_caption();
         if self.hover_fade.busy() {
@@ -329,6 +331,7 @@ impl App {
         self.paint_share_tip();
         self.paint_limits_tip();
         self.paint_file_tip();
+        self.paint_git_tip();
         self.paint_preview();
         self.paint_diff();
         self.paint_finder();
@@ -338,6 +341,7 @@ impl App {
         self.paint_toast();
         self.paint_menu();
         self.paint_share_card();
+        self.paint_update_card();
         self.paint_modal();
         self.paint_vim_card();
         self.paint_asks();
@@ -357,6 +361,10 @@ impl App {
     fn paint_pane(&mut self, id: u64, r: Rect, focused: bool) -> Option<crate::thumbs::ScreenPics> {
         if self.is_file(id) {
             self.paint_file(id, r, focused);
+            return None;
+        }
+        if self.is_git(id) {
+            self.paint_git(id, r, focused);
             return None;
         }
         let (ox, oy) = self.text_origin(r);

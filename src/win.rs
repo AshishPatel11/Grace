@@ -107,6 +107,15 @@ pub fn clipboard_has_image() -> bool {
     }
 }
 
+/// Moves a file or folder to the recycle bin, without a question. False: it is still there.
+pub fn to_recycle_bin(p: &std::path::Path) -> bool {
+    use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+    // A list of names: it ends with two zeros. Windows wants "\\" here.
+    let from: Vec<u16> = p.to_string_lossy().trim_end_matches(['/', '\\']).replace('/', "\\").encode_utf16().chain([0, 0]).collect();
+    let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16, ..Default::default() };
+    unsafe { SHFileOperationW(&mut op) == 0 && !p.exists() }
+}
+
 /// Goes up each time something new is on the clipboard.
 pub fn clipboard_number() -> u32 {
     unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
@@ -439,6 +448,15 @@ fn find_editor(editor: &str, path: &OsStr) -> Option<(PathBuf, Vec<String>)> {
         ends.filter_map(|e| Some((find(editor[..e].trim())?, split(&editor[e..])))).next()?
     };
     Some((behind_cmd(&exe).unwrap_or(exe), args))
+}
+
+/// A program by its name or path, as the command line finds it. The test copy only starts one that
+/// is given by its whole path: a stand-in.
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    if crate::dev() && !Path::new(name).is_absolute() {
+        return None;
+    }
+    find_editor(&format!("\"{name}\""), &std::env::var_os("PATH").unwrap_or_default()).map(|f| f.0)
 }
 
 /// VS Code and its relatives put a small "code.cmd" in PATH that starts Code.exe: this is

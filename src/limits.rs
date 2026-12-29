@@ -845,6 +845,14 @@ impl App {
         (all.iter().flatten().map(|p| p.2).sum::<f32>() + gaps).ceil()
     }
 
+    /// How much of it, from the right, is the last commit: a click there opens Git.
+    pub fn commit_width(&self, more: u8) -> f32 {
+        if more < 3 || self.open_commit().is_none() {
+            return 0.0;
+        }
+        self.info_pieces(more).last().map_or(0.0, |p| p.iter().map(|x| x.2).sum::<f32>() + self.s(6.0))
+    }
+
     pub fn paint_info(&self, r: Rect, more: u8) {
         let g = &self.gfx;
         let mut x = r.x;
