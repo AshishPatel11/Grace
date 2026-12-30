@@ -27,7 +27,7 @@ and Claude's answers are easy to read and to use.
 - A frame takes 1 to 2 ms. Memory stays low. Nothing moves or redraws while idle.
 - Movement glides for 240 to 320 ms, colour changes in about 160 to 180 ms. No bounces, springs, zooms or
   tilts.
-- Windows 11 is where it is made and tested. It was tried on Windows 10 too, and worked there.
+- Windows 11 is where it is made and tested. On Windows 10 it needs a version after 0.1.3.
 
 ## Name and look
 

@@ -128,7 +128,7 @@ try:
     key(P,ctrl=True); key(P,ctrl=True,shift=True); check("Ctrl+Shift+P goes to the chats",not box()["open"]); s(cmd="finder")
     ask("todo"); key(ENTER,ctrl=True); check("no chat in this tab: says so","no running Claude chat" in (box()["toast"] or ""),box()["toast"])
     # ---- menus
-    m=s(cmd="menu_pick",menu="new",label="Open a file"); check("in the ⌄ menu",m["picked"]==103 and box()["open"],m); key(ESC)
+    m=s(cmd="menu_pick",menu="new",label="Open a file"); check("in the ☰ menu",m["picked"]==103 and box()["open"],m); key(ESC)
     s(cmd="focus",tab=chat); m=s(cmd="menu_pick",menu="folder",tab=chat,label="Open a file"); check("in the folder menu",m["picked"]==4 and box()["open"],m); check("for that tab's project",Path(box()["root"]).name=="filebox"); key(ESC)
     # ---- a full-screen program keeps Ctrl+P
     s(cmd="focus",tab=shell); s(cmd="send",tab=shell,text="[Console]::Write([char]27+'[?1049h'); $k=[Console]::ReadKey($true); [Console]::Write([char]27+'[?1049l'); \"got $([int]$k.KeyChar)\"\r"); time.sleep(1)

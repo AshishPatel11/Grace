@@ -75,7 +75,8 @@ cargo test
 | `accounts.rs`, `chrome.rs`, `limits.rs`, `usage.rs` | Accounts and moving a chat, Chrome profiles, limits and model, asking for limits without a chat |
 | `share.rs`, `sharecard.rs`, `lightcode.rs` | Sharing a dev server, its card, the QR code on it |
 | `update.rs` | Looks for a newer Grace: the row in the sidebar and its card |
-| `setup.rs`, `missing.rs` | The installer inside `grace.exe`. What a tab shows when Claude Code or git is not there |
+| `settings.rs`, `keycard.rs` | The settings inside Grace: one table says what there is. All shortcuts (F1): one table, too |
+| `setup.rs`, `welcome.rs`, `missing.rs` | The installer inside `grace.exe`. The first page of a new Grace. What a tab shows when Claude Code or git is not there |
 | `sleep.rs` | The page of a sleeping tab, and what you asked last in its chat |
 | `config.rs`, `saver.rs` | Settings. The open tabs on disk |
 | `ipc.rs`, `procmon.rs`, `win.rs` | The local pipe. The watching thread. Small Windows helpers |
@@ -84,6 +85,8 @@ Each file says at its top what it does and why.
 
 ## Good to know
 
+- A new setting needs a field in `config.rs` and a line in `PARTS` (`settings.rs`). A new shortcut needs a line in
+  `ALL` (`keycard.rs`) and in the guide. Unit tests fail when one is forgotten.
 - The window's own thread never asks the disk about a path that can be on a network drive. That can take
   20 seconds.
 - A program that ends is reported with its process id: its pane can run another one by then.

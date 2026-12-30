@@ -564,7 +564,7 @@ impl App {
 
     /// Something is open on top of the window (chat finder, file box, account name, Chrome note, changes, a big picture).
     pub fn side_covered(&self) -> bool {
-        self.asking() || self.update_card_open() || self.ui.vim.card.is_some() || self.chrome_note_open() || self.ui.name_box.is_some() || self.ui.finder.is_some() || self.ui.find_file.is_some() || self.ui.diff.is_some() || self.ui.modal.is_some()
+        self.asking() || self.update_card_open() || self.ui.settings.is_some() || self.ui.keycard.is_some() || self.ui.vim.card.is_some() || self.chrome_note_open() || self.ui.name_box.is_some() || self.ui.finder.is_some() || self.ui.find_file.is_some() || self.ui.diff.is_some() || self.ui.modal.is_some()
     }
 
     fn on_side_edge(&self, x: f32, y: f32) -> bool {
@@ -828,6 +828,7 @@ impl App {
             Mark::Asleep => "Asleep".into(),
             Mark::New => "New chat".into(),
             Mark::Terminal => "Terminal".into(),
+            Mark::File if self.tabs[i].root.leaves().iter().any(|id| self.panes.get(id).is_some_and(|p| p.welcome.is_some())) => "First steps".into(),
             Mark::File => "File".into(),
             Mark::Git => "Commits and branches".into(),
         }

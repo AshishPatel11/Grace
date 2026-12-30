@@ -24,7 +24,6 @@ use alacritty_terminal::term::{Term, TermMode};
 use serde_json::json;
 
 use crate::app::App;
-use crate::config;
 use crate::input::*;
 use crate::layout::{neighbor, Rect};
 use crate::theme::*;
@@ -232,17 +231,7 @@ impl App {
 
     /// Changes config.toml, and only these lines in it. False: it cannot (it says why).
     pub(crate) fn vim_write(&mut self, changes: Vec<(&str, &str, Option<toml_edit::Value>)>) -> bool {
-        let path = config::config_path();
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut text = Ok(old);
-        for (table, name, value) in changes {
-            text = text.and_then(|t| change_settings(&t, table, name, value));
-        }
-        let new = text.and_then(|t| {
-            let cfg = toml::from_str::<config::Config>(t.trim_start_matches('\u{FEFF}')).map_err(|e| e.message().to_string())?;
-            std::fs::write(&path, &t).map_err(|e| e.to_string())?;
-            Ok(cfg)
-        });
+        let new = crate::settings::rewrite(|old| changes.into_iter().try_fold(old.to_string(), |t, (table, name, value)| change_settings(&t, table, name, value)));
         match new {
             Ok(c) => {
                 (self.cfg.vim, self.cfg.vim_keys) = (c.vim, c.vim_keys);

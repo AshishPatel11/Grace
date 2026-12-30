@@ -36,6 +36,8 @@ with the console of Windows, not the one inside `grace.exe`.
 | t21 | Maximize, restore and snap: the picture has the size of the window each time |
 | t22 | Vim keys in a shell, in a program that fills the screen (`fake_tui.rs` scrolls like Claude), in files and in Rich input, and the list where you change them. On the same clipboard of its own as t19, so they run one after the other |
 | t25 | Hindi, Thai and others: no letter gets lost, the table border stays in its column. The console part inside `grace.exe`: unpacked, changed by somebody, switched off, no place for it |
+| t26 | The ☰ menu, the settings (what lands in the file, a broken file, search, small windows), all shortcuts |
+| t27 | The first page of a new Grace, and when it comes back |
 | idle | Frames at rest and time per frame (only numbers) |
 | t23 | The row "Update ready", its card, the dot, GitHub's answer and a played Store. Nothing asks the internet |
 | t24 | The Git page: several repos, the graph, commit, push, pull, branches, a conflict, its place, a restart. Small repos of its own; the server is a folder |

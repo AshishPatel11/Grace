@@ -32,8 +32,13 @@ A light terminal for Claude Code on Windows. Every chat in one window, sorted by
 
 ## What's new (0.1.4)
 
+- Settings are inside Grace now: press Ctrl and the comma key.
+- F1 shows all keyboard shortcuts on a drawn keyboard.
+- A welcome page for the first start, and a clearer menu button next to the + button.
+- The limits of all your accounts are in the sidebar, also without a chat.
+- Grace brings Microsoft's newer console along. It is made to fix the mouse wheel and wrong letters in chats on Windows 10.
+- Hindi and other scripts show whole, also while you scroll.
 - Git: show all branches in the graph, or only one.
-- Fixed: code at the very start of an answer had no box and no Copy button.
 
 ## What's new (0.1.3)
 
@@ -74,6 +79,6 @@ Grace is a terminal, like Windows Terminal. It shows the programs you start in i
 
 - **runFullTrust:** a terminal has to start other programs (PowerShell, Git Bash, Command Prompt, Claude Code) with the rights of the user.
 - **microphone:** only for "talk instead of typing", while the user holds the key or switched the mic on. The speech becomes text on the PC.
-- **How to test it without Claude Code:** start Grace, press the small arrow next to the + button on top and choose PowerShell. Type a command. Without Claude Code, Grace says that it is missing and where to get it.
+- **How to test it without Claude Code:** start Grace. The first page says that Claude Code is missing and where to get it. Press the button with three lines next to the + button on top and choose PowerShell. Type a command.
 - **Download:** the first time the mic is used, Grace downloads the open source speech engine whisper.cpp and its model (about 160 MB) from github.com and huggingface.co, and checks each file with a fixed SHA-256 fingerprint. This is only for the voice typing that the description names.
 - **Live generative AI:** the chats are made by Claude Code, a program of Anthropic that the user installs and signs in to. Grace only shows it, and makes no AI answers itself.

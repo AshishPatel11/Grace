@@ -1,4 +1,4 @@
-//! Grace's own menus: every right-click menu, the ⌄ menu, the folder menu and a link's menu.
+//! Grace's own menus: every right-click menu, the ☰ menu, the folder menu and a link's menu.
 //!
 //! What a menu offers is written down as plain lines, `(id, label)`, by the code that knows
 //! it (app.rs, projects.rs, fileview.rs ...). This file turns such lines into a glass card:
@@ -568,7 +568,7 @@ impl App {
             MenuCtx::Pane(_) => named(&[(1, "Copy"), (2, "Paste"), (3, "Split right"), (4, "Split down")]),
             MenuCtx::Folder(_) => named(&[(4, "Open file"), (1, "Other folder"), (2, "Explorer"), (3, "Copy path")]),
             MenuCtx::Profiles => named(&[(101, "Open folder"), (103, "Open file"), (102, "Old chats"), (crate::app::SETTINGS, "Settings")]),
-            MenuCtx::Link | MenuCtx::Git(_) => Vec::new(),
+            MenuCtx::Link | MenuCtx::Git(_) | MenuCtx::Setting => Vec::new(),
             MenuCtx::Port(_, port) => crate::share::quick(self.share_of(port)),
         }
     }
@@ -602,7 +602,7 @@ impl App {
             }
             MenuCtx::Link => self.ui.menu_link.as_ref().map(crate::linkmenu::head),
             MenuCtx::Port(_, port) => Some(Head { tile: Tile::Glyph('\u{E774}'), title: format!("localhost:{port}"), sub: crate::share::in_short(self.share_of(port)).into() }),
-            MenuCtx::Profiles | MenuCtx::Git(_) => None,
+            MenuCtx::Profiles | MenuCtx::Git(_) | MenuCtx::Setting => None,
         }
     }
 
@@ -672,7 +672,7 @@ impl App {
             MenuCtx::Profiles => match id {
                 crate::app::SETTINGS => '\u{E713}',
                 crate::app::RELOAD => '\u{E72C}',
-                crate::app::VIM | crate::app::VIM_KEYS => '\u{E765}',
+                crate::app::VIM | crate::app::VIM_KEYS | crate::app::SHORTCUTS => '\u{E765}',
                 crate::app::UPDATE => '\u{E896}',
                 crate::app::GIT => '\u{E71B}',
                 100 => '\u{E896}',
@@ -692,6 +692,7 @@ impl App {
                 1005 => '\u{E711}',
                 _ => return Ink::None,
             },
+            MenuCtx::Setting => return Ink::None,
             MenuCtx::Port(..) => return crate::share::ink(id),
         };
         Ink::Glyph(glyph)

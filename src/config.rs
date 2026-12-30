@@ -243,16 +243,54 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.toml")
 }
 
+/// What is in config.toml now. No file: nothing. Err: there is one, but it cannot be read. Then
+/// nobody may write a new one over it.
+pub fn read_text() -> Result<String, String> {
+    match std::fs::read_to_string(config_path()) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        r => r.map_err(|e| {
+            crate::log(&format!("config.toml cannot be read: {e}"));
+            "it cannot be read".to_string()
+        }),
+    }
+}
+
+/// The settings in this text. Err: what is wrong with it, in one line.
+pub fn parse(text: &str) -> Result<Config, String> {
+    // Some editors put this invisible sign at the start.
+    let text = text.trim_start_matches('\u{FEFF}');
+    toml::from_str(text).map_err(|e| {
+        let line = e.span().and_then(|s| Some(text.get(..s.start)?.matches('\n').count() + 1));
+        let what = e.message().lines().next().unwrap_or("it cannot be read").to_string();
+        line.map_or(what.clone(), |n| format!("{what} (line {n})"))
+    })
+}
+
+/// There was no settings file: Grace runs for the first time.
+static NEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Nobody used Grace on this PC before. (GRACE_FIRST: so says a test.)
+pub fn first_start() -> bool {
+    let test = crate::dev() && std::env::var_os("GRACE_FIRST").is_some();
+    test || (NEW.load(std::sync::atomic::Ordering::Relaxed) && load_session().is_none())
+}
+
 pub fn load_config() -> Config {
     let path = config_path();
     match std::fs::read_to_string(&path) {
-        Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
+        Ok(text) => parse(&text).unwrap_or_else(|e| {
             crate::log(&format!("config.toml has an error, using defaults: {e}"));
             Config::default()
         }),
+        // It is there but cannot be read (locked, or not saved as UTF-8). Never write over it.
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            crate::log(&format!("config.toml cannot be read, using defaults: {e}"));
+            Config::default()
+        }
         Err(_) => {
             let cfg = Config::default();
             let _ = std::fs::write(&path, default_file_text(&cfg));
+            NEW.store(true, std::sync::atomic::Ordering::Relaxed);
             cfg
         }
     }
@@ -261,7 +299,8 @@ pub fn load_config() -> Config {
 fn default_file_text(cfg: &Config) -> String {
     let body = toml::to_string_pretty(cfg).unwrap_or_default();
     format!(
-        "# Grace settings. Save this file, then restart Grace (or the arrow next to + > Reload settings).\n\
+        "# Grace settings. Ctrl+, shows them in Grace. You can also change them here: Grace reads this file\n\
+         # again when you come back to its window.\n\
          #\n\
          # font_size        : points. Ctrl+= / Ctrl+- also change it for this run.\n\
          # scrollback_lines : old lines kept per pane. More lines = more RAM.\n\
@@ -276,7 +315,7 @@ fn default_file_text(cfg: &Config) -> String {
          # voice_language   : like \"en-IN\" for Windows' modern engine. \"\" = Windows' speech language.\n\
          # voice_hold       : hold Right Alt to talk, let go to type it (push to talk).\n\
          # check_updates    : look once a day if there is a newer Grace. false = never.\n\
-         # vim              : true = Vim keys. The arrow next to + turns them on and off, and shows all keys.\n\
+         # vim              : true = Vim keys. The menu next to + turns them on and off, and shows all keys.\n\
          # vim_keys         : your own ones, like half_down = \"<C-j>\". \"Change the Vim keys\" in that menu writes them.\n\
          # own_console      : the newer console part from Microsoft that Grace brings along. false = the one of Windows.\n\
          # devtunnel        : full path of devtunnel.exe (sharing a dev server). \"\" = Grace finds it.\n\
@@ -297,6 +336,9 @@ pub struct SavedSession {
     /// The limits under the projects are open.
     #[serde(default)]
     pub limits_open: bool,
+    /// Only the first page was open (welcome.rs), so it comes back.
+    #[serde(default)]
+    pub welcome: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -365,6 +407,13 @@ mod tests {
         assert_eq!((c.claude_command.as_str(), c.profile("Claude").command.as_str()), ("claude", "claude"));
         assert_eq!(c.profile("Claude").cwd, std::env::var("USERPROFILE").ok());
         assert!(!default_file_text(&c).contains("dangerously"));
+    }
+
+    #[test]
+    fn a_mistake_says_its_line() {
+        assert_eq!(parse("\u{FEFF}font_size = 14.0\n").unwrap().font_size, 14.0);
+        assert!(parse("\u{FEFF}# é\nfont_size = 12.0\nvim = \"yes\"\n").unwrap_err().ends_with("(line 3)"));
+        assert!(parse("vim = \n").unwrap_err().ends_with("(line 1)"));
     }
 
     #[test]

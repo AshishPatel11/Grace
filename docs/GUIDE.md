@@ -4,6 +4,7 @@ Everything Grace does, all shortcuts and all settings. New here? Start with the
 [README](../README.md).
 
 - [Install, update, uninstall](#install-update-uninstall)
+- [The first start](#the-first-start)
 - [Projects and tabs](#projects-and-tabs)
 - [Sleep, refresh, saved tabs](#sleep-refresh-saved-tabs)
 - [Chats](#chats)
@@ -20,11 +21,12 @@ Everything Grace does, all shortcuts and all settings. New here? Start with the
 - [Speed and memory](#speed-and-memory)
 - [When something goes wrong](#when-something-goes-wrong)
 
-"The ⌄ menu" means the small arrow next to the + button at the top.
+"The ☰ menu" is the button next to + at the top. **F1** shows all shortcuts, **Ctrl+,** the settings.
 
 ## Install, update, uninstall
 
-You need 64-bit Windows and [Claude Code](https://code.claude.com/docs/en/setup). Grace is made and tested on Windows 11. It was tried on Windows 10 too, and worked there.
+You need 64-bit Windows and [Claude Code](https://code.claude.com/docs/en/setup). Grace is made
+and tested on Windows 11. On Windows 10 use a version after 0.1.3, see [below](#when-something-goes-wrong).
 [Git for Windows](https://git-scm.com/downloads/win) is optional. Without it, Grace cannot show what
 changed in a project.
 
@@ -53,7 +55,7 @@ not signed, and it has no "Run anyway" for a single program. See
 Do not turn it off only for Grace.
 
 **Update.** Once a day Grace looks if there is a newer one. Then **Update ready** stands at the bottom of the
-sidebar, or a small dot on the sidebar's button when it is closed. The ⌄ menu has it too. Nothing is
+sidebar, or a small dot on the sidebar's button when it is closed. The ☰ menu has it too. Nothing is
 installed before you say so.
 
 - From the Microsoft Store: **Update now** lets the Store do it. Grace closes for that, and your tabs come back.
@@ -78,6 +80,17 @@ touched. To remove really everything, see [PRIVACY.md](../PRIVACY.md#remove-ever
 
 The exit code is 0 when it worked, 1 when it failed, 2 when you closed the question, and 3 when Grace is
 still open and cannot be removed.
+
+## The first start
+
+A new Grace opens a page with the first steps. It is a tab, and it goes away with the first chat you open from it.
+
+1. **Claude Code:** Grace says if it found it. If not, a button opens the setup page. Come back to Grace after that.
+2. **Choose a folder:** Claude starts in it. That is your first project.
+3. **Bring in your open chats:** only if Claude Code runs in other windows now.
+
+Enter does the next step. "Start without a project" opens a chat in your user folder. Settings > Advanced > The
+welcome page shows it again.
 
 ## Projects and tabs
 
@@ -127,7 +140,7 @@ beside a line work too, and mean the tab you right-clicked.
 
 **Another folder.** Claude cannot move to another folder once it runs. So Grace opens a new tab with
 a new chat there, and the old one goes on. Three ways: Ctrl+Shift+O, the folder button under the chat,
-or the ⌄ menu. The first time in a folder, Claude asks whether you trust it.
+or the ☰ menu. The first time in a folder, Claude asks whether you trust it.
 
 ## Sleep, refresh, saved tabs
 
@@ -151,7 +164,7 @@ you were in last. To start with no tabs, close Grace and delete `session.json` a
 
 ## Chats
 
-**Find an old chat** (Ctrl+Shift+P, or the ⌄ menu). This searches every Claude Code chat on your PC,
+**Find an old chat** (Ctrl+Shift+P, or the ☰ menu). This searches every Claude Code chat on your PC,
 in all projects. Type a few words. Chats with the words in the title come first, then chats where you
 or Claude wrote them. Enter opens the chat as a sleeping tab in its own folder. Enter again goes on
 with it.
@@ -160,7 +173,7 @@ with it.
   Measured on 2026-11-19: 51 chats, 887 MB, 2.3 seconds.
 - The index holds parts of your chats as plain text. See [PRIVACY.md](../PRIVACY.md#what-grace-writes).
 
-**Bring in chats from other windows** (the ⌄ menu > Bring in chats open in other windows). Each Claude
+**Bring in chats from other windows** (the ☰ menu > Bring in chats open in other windows). Each Claude
 chat that runs in another terminal becomes a sleeping tab here. Close it there first, then press Enter
 here, so that the same chat is not open twice. If it is still open, Grace warns you.
 
@@ -306,7 +319,7 @@ link, a Copy button and a QR code for your phone.
 You can use more than one Claude account at the same time, for example the one from work and your own.
 Use only accounts that are yours to use.
 
-- **Add one:** the ⌄ menu > Accounts > Add account… Give it a name, then sign in once, in Claude's own
+- **Add one:** the ☰ menu > Accounts > Add account… Give it a name, then sign in once, in Claude's own
   sign-in screen. The sign-in page takes the account your browser is signed in to, so check it before
   you approve.
 - **Choose one:** right-click a project > Default account. New chats there use that account. Or take
@@ -352,7 +365,8 @@ takes no room in the chat, except one empty line that Claude always keeps.
 | Keys | What |
 |---|---|
 | Ctrl+Shift+T | New tab (the default profile) |
-| Ctrl+Shift+Space, or the ⌄ menu | New tab with another profile: PowerShell, Git Bash, Command Prompt |
+| F1 | All shortcuts, on a drawn keyboard and as a list |
+| Ctrl+Shift+Space, or the ☰ menu | New tab with another profile: PowerShell, Git Bash, Command Prompt |
 | Ctrl+Shift+O | Claude in another folder (new tab) |
 | Ctrl+Shift+P | Find an old chat |
 | Ctrl+P | Open a file of this project |
@@ -374,12 +388,13 @@ takes no room in the chat, except one empty line that Claude always keeps.
 | Ctrl+Shift+R, or double-click the tab | Rename the tab |
 | Middle-click a tab | Close it |
 | Shift+Enter | New line in Claude's input |
+| Ctrl+↑, Ctrl+↓ in Rich input | What you sent before, and back |
 | Ctrl+C | Copy if text is selected. Otherwise it sends Ctrl+C |
 | Ctrl+V, Ctrl+Shift+V, Shift+Insert | Paste |
 | Ctrl+Shift+F | Find. Enter: older match. Shift+Enter: newer match |
 | Shift+PgUp, Shift+PgDn, Ctrl+Shift+Home, Ctrl+Shift+End | Scroll |
 | Ctrl+=, Ctrl+-, Ctrl+0 | Bigger text, smaller text, back to normal |
-| Ctrl+, | Open the settings file |
+| Ctrl+, | The settings |
 | In a file: Ctrl+F, Ctrl+G | Find, go to a line |
 | In a file: Ctrl+L | Put the selected lines into the chat |
 | In a file: Alt+↓, Alt+↑ | Next or previous change since the last commit |
@@ -388,7 +403,7 @@ takes no room in the chat, except one empty line that Claude always keeps.
 
 ## Git
 
-**Ctrl+Shift+G**, the ⌄ menu > Git, or a click on the last commit in the bar under a chat. It shows the
+**Ctrl+Shift+G**, the ☰ menu > Git, or a click on the last commit in the bar under a chat. It shows the
 commits as a graph, what is not committed yet, and your branches. The line you are on shines.
 
 - **Several repos in one folder:** each has a card on top, also submodules and worktrees. Each one keeps its
@@ -417,8 +432,8 @@ Every tab can also be dragged down into the page: let go where the copper area i
 
 ## Vim keys
 
-They are off at first. Take the ⌄ menu > **Turn on Vim keys**. The list of all keys opens then. `g?`
-or ⌄ > Change the Vim keys shows it again.
+They are off at first. Take the ☰ menu > **Turn on Vim keys**. The list of all keys opens then. `g?`
+or ☰ > Change the Vim keys shows it again.
 
 | Where | How |
 |---|---|
@@ -452,9 +467,13 @@ repeat = ""                # no key
 
 ## Settings
 
-The file is `%APPDATA%\Grace\config.toml`. Ctrl+, opens it. After a change, take the ⌄ menu > Reload
-settings, or restart Grace. If the file has a mistake, Grace uses the normal values and writes the
-reason into its log.
+**Ctrl+,** or the ☰ menu > **Settings**. A change counts at once, and Grace saves it. If one counts only for new
+chats or after a restart, the line at the bottom says so. Type a word to search in all of them.
+
+Everything is in one file, `%APPDATA%\Grace\config.toml`. Settings > Advanced opens it. You need it for a new
+kind of tab (`profiles`) and to write [Vim keys](#vim-keys) by hand. Grace reads it again when you come back to its
+window. When Grace changes a setting, only that line of the file changes, and your comments stay. If the file has a
+mistake, the settings say so, and Grace goes on with the values it had. At a start it uses the normal values then.
 
 | Setting | Normal value | What |
 |---|---|---|
@@ -487,7 +506,7 @@ reason into its log.
 | `voice_model` | `base.en` | `small.en` (488 MB) is better with accents and noise, but slower. It is downloaded when you click the mic |
 | `voice_language` | empty | The language for Windows' online engine, like `en-IN` or `de-DE`. Empty: Windows' speech language |
 | `voice_hold` | `true` | Hold Right Alt to talk |
-| `own_console` | `true` | Uses the newer console part from Microsoft that Grace brings along. `false`: the one of your Windows, which loses letters of Hindi and other scripts. Counts after a restart |
+| `own_console` | `true` | Uses the newer console part from Microsoft that Grace brings along. `false`: the one of your Windows. It loses letters of Hindi and other scripts, and the one of Windows 10 is too old for the mouse wheel in Claude. Counts after a restart |
 | `devtunnel` | empty | Full path of `devtunnel.exe`. Empty: Grace looks for it |
 
 **Other speech engines** for `voice_engine`:
@@ -510,7 +529,7 @@ name = "Claude"
 command = "claude --dangerously-skip-permissions"
 ```
 
-Change the lines that are already there. The first one is for chats you go on with, the second one for
+Change the lines that are already there, or write it in Settings > New tabs. The first one is for chats you go on with, the second one for
 new chats. Read [what this means](../SECURITY.md#skipping-claudes-questions) first: Claude can then
 change and delete files and run commands without asking you.
 
@@ -591,10 +610,13 @@ There are more commands, for the tests. They are in [DEVELOPING.md](DEVELOPING.m
 - **The mic says that the speech engine failed**: install
   [Microsoft's Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
   (x64). The speech engine needs it. Many PCs have it already.
-- **Symbols look wrong**: set `fast_symbols = false`.
-- **A program looks wrong in Grace, but not in Windows Terminal**: try `own_console = false`, restart Grace, and
-  please report it.
-- **The settings seem to be ignored**: the file has a mistake. The reason is in the log.
+- **Windows 10: the mouse wheel does nothing in a chat, letters show twice or stay when you delete them.** Grace
+  0.1.3 and older use the console of Windows, and the one of Windows 10 is too old for that. Take a newer Grace: it
+  brings Microsoft's newer console along, and that should end both.
+- **Symbols look wrong**: switch off Settings > Advanced > Fast symbols.
+- **A program looks wrong in Grace, but not in Windows Terminal**: switch off Settings > Advanced > Microsoft's
+  newer console, restart Grace, and please report it.
+- **The settings seem to be ignored**: the file has a mistake. The settings (Ctrl+,) say where.
 - **Report a problem** in the [issues](../../../issues). A security problem: see
   [SECURITY.md](../SECURITY.md).
 

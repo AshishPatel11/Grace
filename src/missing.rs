@@ -65,6 +65,24 @@ fn find_claude(cmd: &str, path: &OsStr) -> Option<(PathBuf, String)> {
     Some((dir, format!(r#"{root}\System32\cmd.exe /d /s /c "{cmd}""#)))
 }
 
+/// Does this command start a Claude that is on this PC?
+pub fn claude_is_here(cmd: &str) -> bool {
+    let cmd = cmd.trim();
+    let first = match cmd.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or(""),
+        None => cmd.split_whitespace().next().unwrap_or(""),
+    };
+    if first.contains(['\\', '/']) {
+        // A folder name can have spaces, also without quotes around it.
+        return Path::new(first).is_file() || Path::new(cmd).is_file();
+    }
+    claude_elsewhere(cmd).is_some()
+}
+
+pub fn open_setup_page() {
+    crate::win::shell_open(SETUP_PAGE);
+}
+
 /// Why `git` gave no answer.
 pub fn git_says() -> String {
     if folder_with("git.exe", &path_now()).is_some() {
@@ -100,7 +118,7 @@ impl App {
         if !self.ui.setup_links.iter().any(|(p, r)| *p == id && r.contains(x, y)) {
             return false;
         }
-        crate::win::shell_open(SETUP_PAGE);
+        open_setup_page();
         self.show_toast("The setup page opens in your browser.".into());
         true
     }

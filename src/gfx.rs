@@ -415,7 +415,7 @@ impl Gfx {
         }
     }
 
-    fn has_family(&self, name: &str) -> bool {
+    pub fn has_family(&self, name: &str) -> bool {
         let mut idx = 0u32;
         let mut exists = windows::core::BOOL(0);
         unsafe { self.coll.FindFamilyName(&HSTRING::from(name), &mut idx, &mut exists) }.is_ok() && exists.as_bool()

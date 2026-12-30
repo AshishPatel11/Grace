@@ -6,7 +6,7 @@
 //!
 //! Where you can do it:
 //! - The folder button on the toolbar under a Claude tab (shows that tab's folder).
-//! - The ⌄ menu next to +.
+//! - The ☰ menu next to +.
 //! - Ctrl+Shift+O (Windows' folder picker).
 //!
 //! Recent folders are kept in `%APPDATA%\Grace\recent_folders.json` (newest first).
@@ -73,6 +73,7 @@ impl App {
         remember(dir);
         let prof = self.claude_profile();
         self.new_tab(&prof, Some(dir.to_string()));
+        self.welcome_done();
         self.show_toast(format!("Claude opened in {}", short_name(dir)));
     }
 
@@ -128,7 +129,7 @@ impl App {
         self.pending.push(Deferred::Menu { items, x, y, ctx: MenuCtx::Folder(id) });
     }
 
-    /// Items for the ⌄ menu next to +: the picker and the recent folders.
+    /// Items for the ☰ menu next to +: the picker and the recent folders.
     pub fn folder_items_for_new_tab(&mut self) -> Vec<(u32, String)> {
         let mut items = vec![(101, "Claude in another folder…\tCtrl+Shift+O".to_string())];
         let recent = self.recent_items(None);

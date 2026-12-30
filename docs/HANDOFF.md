@@ -1,7 +1,7 @@
 # Handoff
 
-For the agent (or person) who goes on with this work on another PC. State: 2026-12-29, branch
-`claude-harness`. `main` does not have this work yet.
+For the agent (or person) who goes on with this work on another PC. State: 2026-12-31, branch
+`claude-harness`. `main` has the same work.
 
 - What Grace does: [README](../README.md) and [guide](GUIDE.md)
 - What it wants to be: [PRODUCT.md](PRODUCT.md). What was turned down, and why: [PLAN.md](PLAN.md)
@@ -10,8 +10,8 @@ For the agent (or person) who goes on with this work on another PC. State: 2026-
 
 ## Where we are
 
-Grace is out for everybody: free, open source, MIT. Release 0.1.0 is on GitHub, and 0.1.1 is in the
-Microsoft Store as "Grace Terminal".
+Grace is out for everybody: free, open source, MIT. Release 0.1.4 is made on 2026-12-31, on
+GitHub and in the Microsoft Store as "Grace Terminal".
 
 | Part | State |
 |---|---|
@@ -32,6 +32,7 @@ Microsoft Store as "Grace Terminal".
 | QR code on the sharing card in the website's look (`src/lightcode.rs`) | Done, t10. A real phone has to scan it once: the corner marks are rings, and OpenCV finds only square ones |
 | Hindi and other scripts whose letters join (`src/script.rs`), Microsoft's newer console inside `grace.exe` (`src/console.rs`, `vendor/conpty`) | Done, t25. Also looked at with the real Claude and a stand-in server |
 | Limits of every account without a chat (`src/usage.rs`) | Done, t13. Also tried with the real Claude and a stand-in server. It uses a question that Anthropic does not describe |
+| The ☰ button instead of the arrow, settings inside Grace (`src/settings.rs`), all shortcuts on F1 (`src/keycard.rs`), the first page (`src/welcome.rs`) | Done, t26 and t27. Pictures to choose from: `docs/menu-options/all-options.png`. The user wants no more icons at the top and the old menu |
 | Website | Online |
 
 ## Start on the other PC
@@ -45,7 +46,7 @@ Microsoft Store as "Grace Terminal".
    cargo test -j 4
    ```
 
-   All 257 unit tests must pass. The window tests: `python tests/window/run_all.py`.
+   All 265 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.
@@ -60,9 +61,12 @@ Accounts and chats do not come along. The user adds the accounts there and signs
 2. **Look at two moments by eye:** the last question of a sleeping chat that arrives a little late (it glides
    in), and the fade when a chat wakes.
 3. **A picture for the README:** `docs/images/grace.png`, with example names only.
-4. **Windows 10:** one person tried it and it worked. The Store package allows it from version 2004. Not sure yet:
-   scrolling with the mouse wheel in Claude's full-screen view. The console of Windows 10 may not pass on that the
-   program wants the mouse. Since Grace brings Microsoft's newer console along, that should work. Try it there.
+4. **Windows 10:** a user of 0.1.3 or older says: letters show twice, some stay when they delete them, a ":" goes
+   missing, and the mouse wheel does nothing in a chat. These versions use the console of Windows, and the one of
+   Windows 10 is too old: it does not pass on that Claude wants the mouse. Other terminals had the same and brought
+   Microsoft's newer console along ([one of them](https://codeberg.org/GramEditor/gram/issues/705)). Grace does that,
+   too, since 0.1.4. **Nobody tried 0.1.4 on Windows 10 so far.** If it is not better
+   there, look in `grace.log` for "console: the newer one does not work here".
    **Try it on a clean PC, too:** a Windows user without Claude Code, a real download of the speech model.
 5. **t24 stops at the conflict** (line 112) on one of the two PCs, with both consoles. Not looked into yet.
 6. **The next release** ([how](DEVELOPING.md#a-release)). Only when the user says so. Later: apply to SignPath

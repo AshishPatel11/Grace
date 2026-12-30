@@ -28,7 +28,7 @@ Measured on 2026-11-03 on one laptop, idle, window in front: Grace itself used 5
 ## Install
 
 You need 64-bit Windows and [Claude Code](https://code.claude.com/docs/en/setup). Grace is made and
-tested on Windows 11. It was tried on Windows 10 too, and worked there.
+tested on Windows 11. On Windows 10 use a version after 0.1.3.
 
 1. Download `grace.exe` from the [latest release](../../releases/latest).
 2. Start it. Windows will probably say **"Windows protected your PC"**, because Grace is not signed
@@ -46,11 +46,12 @@ also [build it yourself](#build-it-yourself).
 
 ## First steps
 
-1. Press the Windows key, type **Grace**, press Enter. The first tab starts Claude Code. If that is
-   not on your PC yet, the tab has a link to its setup page.
-2. Press **Ctrl+Shift+O** and pick your project's folder. A new chat opens there.
+1. Press the Windows key, type **Grace**, press Enter. The first page says if Claude Code is on your PC,
+   and has a link to its setup page if not.
+2. Press **Choose a folder** and pick your project. A chat opens there. **Ctrl+Shift+O** does it later.
 3. Claude asks before it runs something. The sidebar shows which chat waits for your answer.
-4. Right-click a tab to split it, rename it or put it to sleep. **Ctrl+,** opens the settings.
+4. Right-click a tab to split it, rename it or put it to sleep. **Ctrl+,** opens the settings,
+   **F1** shows all shortcuts.
 
 ## Uninstall
 

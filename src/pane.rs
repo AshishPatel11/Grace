@@ -409,13 +409,15 @@ pub struct Pane {
     pub file: Option<Box<crate::fileview::FileView>>,
     /// The Git page instead of a program (gitview.rs).
     pub git: Option<Box<crate::gitview::GitView>>,
+    /// The first page instead of a program (welcome.rs).
+    pub welcome: Option<Box<crate::welcome::Welcome>>,
 }
 
 impl Pane {
     /// Is Claude running here (so the typing box makes sense)?
     /// It only shows something (files, Git), and runs no program.
     pub fn shows(&self) -> bool {
-        self.file.is_some() || self.git.is_some()
+        self.file.is_some() || self.git.is_some() || self.welcome.is_some()
     }
 
     pub fn is_claude(&self) -> bool {
@@ -458,6 +460,7 @@ impl Pane {
             chat_bottom: None,
             file: None,
             git: None,
+            welcome: None,
         }
     }
 

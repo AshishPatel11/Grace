@@ -1,4 +1,4 @@
-//! Find any old Claude chat: Ctrl+Shift+P (or the ⌄ menu next to +).
+//! Find any old Claude chat: Ctrl+Shift+P (or the ☰ menu next to +).
 //!
 //! A search box over every Claude chat on this PC, in every project, not only the open tabs.
 //! Type a few words ("whatsapp webhook"); pick a chat; it opens as a sleeping tab (0 MB) in its

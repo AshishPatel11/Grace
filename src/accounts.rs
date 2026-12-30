@@ -86,7 +86,7 @@ const SHARED: [&str; 4] = ["skills", "agents", "commands", "rules"];
 const MAX_NAME: usize = 24;
 const MAX_ACCOUNTS: usize = 20;
 
-// Menu ids. In the ⌄ menu each account has its own block of 100 (Chrome's lines too).
+// Menu ids. In the ☰ menu each account has its own block of 100 (Chrome's lines too).
 const ADD: u32 = 9999;
 const BLOCK: u32 = 10_000;
 const NEW_CHAT: u32 = 1;
@@ -584,7 +584,7 @@ impl App {
         items
     }
 
-    /// The accounts part of the ⌄ menu.
+    /// The accounts part of the ☰ menu.
     pub fn accounts_menu_items(&mut self) -> Vec<(u32, String)> {
         let mut items = Vec::new();
         if self.several() {

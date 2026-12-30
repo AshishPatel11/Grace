@@ -349,12 +349,16 @@ impl App {
         self.paint_find_file();
         self.paint_chrome_note();
         self.paint_name_box();
+        if self.ui.keycard.is_none() {
+            self.paint_settings();
+        }
         self.paint_toast();
         self.paint_menu();
         self.paint_share_card();
         self.paint_update_card();
         self.paint_modal();
         self.paint_vim_card();
+        self.paint_keycard();
         self.paint_asks();
         self.schedule_blink();
         self.frame_us.push_back(t0.elapsed().as_micros() as u64);
@@ -376,6 +380,9 @@ impl App {
         }
         if self.is_git(id) {
             self.paint_git(id, r, focused);
+            return None;
+        }
+        if self.paint_welcome(id, r) {
             return None;
         }
         let (ox, oy) = self.text_origin(r);
@@ -953,7 +960,7 @@ impl App {
             }
         }
 
-        // + and profile arrow (sliding with the tabs).
+        // + and the ☰ of its menu (sliding with the tabs).
         let pdx = self.ui.tab_slide.as_ref().map_or(0.0, |sl| (sl.plus_x - self.ui.plus.x) * (1.0 - sl.progress()));
         let moved = |r: Rect| Rect::new(r.x + pdx, r.y, r.w, r.h);
         for (r, plus) in [(moved(self.ui.plus), true), (moved(self.ui.menu), false)] {
@@ -967,9 +974,9 @@ impl App {
                 g.line(cx - k, cy, cx + k, cy, 1.5 * s, TEXT_DIM);
                 g.line(cx, cy - k, cx, cy + k, 1.5 * s, TEXT_DIM);
             } else {
-                let k = 3.5 * s;
-                g.line(cx - k, cy - k / 2.0, cx, cy + k / 2.0, 1.4 * s, TEXT_DIM);
-                g.line(cx, cy + k / 2.0, cx + k, cy - k / 2.0, 1.4 * s, TEXT_DIM);
+                for d in [-4.5, 0.0, 4.5] {
+                    g.line(cx - 6.0 * s, cy + d * s, cx + 6.0 * s, cy + d * s, 1.5 * s, TEXT_DIM);
+                }
             }
         }
 

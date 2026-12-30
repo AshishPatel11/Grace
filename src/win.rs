@@ -323,6 +323,20 @@ pub fn app_icon(size: i32) -> HICON {
     make_icon(size)
 }
 
+/// The logo as a PNG: the biggest picture of the icon inside grace.exe.
+pub fn logo_png() -> Option<Vec<u8>> {
+    use windows::Win32::System::LibraryLoader::{FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource};
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        // Its pictures have the numbers 1, 2, … and the type 3 (RT_ICON).
+        let all = (1..=32usize).map(|n| FindResourceW(Some(module), PCWSTR(n as *const u16), PCWSTR(3 as *const u16)));
+        let (size, at) = all.filter(|r| !r.is_invalid()).map(|r| (SizeofResource(Some(module), r), r)).max_by_key(|r| r.0)?;
+        let data = LockResource(LoadResource(Some(module), at).ok()?) as *const u8;
+        let png = (!data.is_null()).then(|| std::slice::from_raw_parts(data, size as usize).to_vec())?;
+        png.starts_with(b"\x89PNG").then_some(png)
+    }
+}
+
 /// The app icon, drawn in code: a graphite rounded square with a white ">" and a copper "_".
 /// (The prompt of the logo without its ring; used only if the exe has no icon inside.)
 pub fn make_icon(size: i32) -> HICON {

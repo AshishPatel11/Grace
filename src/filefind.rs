@@ -1,4 +1,4 @@
-//! Open any file of the project by typing a part of its name: Ctrl+P (or the ⌄ menu next to +).
+//! Open any file of the project by typing a part of its name: Ctrl+P (or the ☰ menu next to +).
 //!
 //! With nothing typed it lists what changed since the last commit (what Claude just worked
 //! on), then the files you opened before. Then type: "log for" finds LoginForm.tsx,

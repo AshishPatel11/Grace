@@ -70,7 +70,7 @@ check("normal account: as before", a["folder"]=="claude" and a["key"]==a["token"
 say(active()["index"], "Fix the login redirect")
 m = menu("tab")["items"]; check("one account: quiet tab menu", not any("with account" in x for x in m), m)
 check("one account: no label", active()["account"] is None); check("one account: quiet project menu", not any("ccount" in x and "accounts6" not in x for x in menu("project")["items"]))
-m = menu("profiles")["items"]; check("⌄ has Accounts", "Accounts" in m and "Add account…" in m, m)
+m = menu("profiles")["items"]; check("☰ has Accounts", "Accounts" in m and "Add account…" in m, m)
 # ---- add two accounts
 menu("profiles", label="Add account…"); s(cmd="mouse",do="move",x=5,y=700); gt.shot("a0_box_empty"); key(13); check("no empty name", len(json.loads((A/"accounts.json").read_text()) if (A/"accounts.json").exists() else [1])==1)
 s(cmd="type", text="Work"); time.sleep(.1); gt.shot("a1_box"); n = len(runs()); key(13); w = new_run(n); W = R/"claude-work"

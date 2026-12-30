@@ -235,6 +235,11 @@ pub struct Ui {
     pub chrome: crate::chrome::ChromeUi,
     /// Vim keys (vim.rs).
     pub vim: crate::vim::VimUi,
+    /// The settings, when open (settings.rs), and when their file was last changed.
+    pub settings: Option<crate::settings::Card>,
+    pub settings_seen: Option<Option<std::time::SystemTime>>,
+    /// All shortcuts, when open (keycard.rs).
+    pub keycard: Option<crate::keycard::Card>,
     pub update: crate::update::UpdateUi,
     /// The three buttons that say where the Git page stands (gitplace.rs).
     pub git_place: [Rect; 3],
@@ -271,13 +276,14 @@ pub const SUB_HEAD: u32 = u32::MAX - 2;
 /// (base + its place in the list); from `JOIN_DOWN` up, one that comes below.
 const JOIN_RIGHT: u32 = 1000;
 const JOIN_DOWN: u32 = 2000;
-/// In the ⌄ menu.
+/// In the ☰ menu next to +.
 pub const SETTINGS: u32 = 104;
 pub const RELOAD: u32 = 105;
 pub const VIM: u32 = 106;
 pub const VIM_KEYS: u32 = 107;
 pub const UPDATE: u32 = 108;
 pub const GIT: u32 = 109;
+pub const SHORTCUTS: u32 = 110;
 
 pub enum Deferred {
     Menu { items: Vec<(u32, String)>, x: i32, y: i32, ctx: MenuCtx },
@@ -301,6 +307,8 @@ pub enum MenuCtx {
     Port(u64, u16),
     /// The Git page (gitview.rs).
     Git(u64),
+    /// What a line of the settings can be (settings.rs).
+    Setting,
 }
 
 /// What happens when a question (dialog.rs) is answered with yes.
@@ -489,6 +497,7 @@ impl App {
             self.side.width = w;
         }
         self.limits.open = saved.as_ref().is_some_and(|s| s.limits_open);
+        let again = saved.as_ref().is_some_and(|s| s.welcome);
         if let Some(s) = saved.filter(|s| !s.tabs.is_empty()) {
             for t in &s.tabs {
                 let root = self.build_saved(&t.layout);
@@ -499,6 +508,8 @@ impl App {
             self.side.reveal = true;
             self.relayout();
             self.wake_tab(self.active);
+        } else if new_if_empty && (again || config::first_start()) {
+            self.welcome_open();
         } else if new_if_empty {
             let p = self.cfg.default_profile.clone();
             self.new_tab(&p, None);
@@ -550,7 +561,16 @@ impl App {
     /// moment ago still counts as open.
     pub fn session(&self, running: bool) -> SavedSession {
         let mut tabs = Vec::new();
-        for t in &self.tabs {
+        let (mut active, mut welcome) = (0, false);
+        for (i, t) in self.tabs.iter().enumerate() {
+            // The first page does not come back next to other tabs.
+            if self.only_welcome(&t.root) {
+                welcome = true;
+                continue;
+            }
+            if i <= self.active {
+                active = tabs.len();
+            }
             tabs.push(SavedTab { title: t.custom_title.clone(), project: t.project.clone(), layout: self.save_node(&t.root, running) });
         }
         let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -565,7 +585,11 @@ impl App {
                 maximized: wp.showCmd == SW_SHOWMAXIMIZED.0 as u32 || wp.showCmd == SW_SHOWMINIMIZED.0 as u32 && wp.flags.contains(WPF_RESTORETOMAXIMIZED),
             }
         });
-        SavedSession { window, tabs, active: self.active, sidebar: Some((self.side.open, self.side.width)), limits_open: self.limits.open }
+        SavedSession { window, welcome: welcome && tabs.is_empty(), tabs, active, sidebar: Some((self.side.open, self.side.width)), limits_open: self.limits.open }
+    }
+
+    fn only_welcome(&self, n: &Node) -> bool {
+        n.leaves().iter().all(|id| self.panes.get(id).is_some_and(|p| p.welcome.is_some()))
     }
 
     fn save_node(&self, n: &Node, running: bool) -> SavedNode {
@@ -1033,6 +1057,12 @@ impl App {
         self.invalidate();
     }
 
+    /// How many Claude chats other windows have that `import_chats` can bring here.
+    pub fn chats_elsewhere(&self) -> usize {
+        let ours: Vec<u32> = self.panes.values().filter_map(|p| p.stats.claude.as_ref().map(|c| c.pid)).collect();
+        procmon::other_chats(&ours).iter().filter(|c| procmon::transcript_exists(&c.session_id) && !self.panes.values().any(|p| p.chat_id() == Some(c.session_id.as_str()))).count()
+    }
+
     /// Claude chats open in other windows (Warp...) become sleeping tabs here.
     pub fn import_chats(&mut self) -> usize {
         let ours: Vec<u32> = self.panes.values().filter_map(|p| p.stats.claude.as_ref().map(|c| c.pid)).collect();
@@ -1297,13 +1327,13 @@ impl App {
         }
         let by = top + (h - btn) / 2.0;
         self.ui.plus = Rect::new(x + 4.0 * s, by, btn, btn);
-        self.ui.menu = Rect::new(self.ui.plus.right(), by, (18.0 * s).round(), btn);
+        self.ui.menu = Rect::new(self.ui.plus.right() + (2.0 * s).round(), by, btn, btn);
         self.ui.sys = Rect::new(w - caps - sys_w - 12.0 * s, top, sys_w, h);
         self.git_place_layout(self.ui.sys.x - 14.0 * s, place_w);
         self.layout_caption();
     }
 
-    /// What a hover highlight belongs to at (x, y): a tab, +, the profile arrow (0 = none).
+    /// What a hover highlight belongs to at (x, y): a tab, +, the ☰ next to it (0 = none).
     pub fn hover_key(&self, x: f32, y: f32) -> u64 {
         if x < 0.0 {
             return 0;
@@ -1313,7 +1343,7 @@ impl App {
             return side;
         }
         if y >= self.bar_h() {
-            if let Some(k) = self.git_hover_key(x, y).or_else(|| self.file_hover_key(x, y)) {
+            if let Some(k) = self.git_hover_key(x, y).or_else(|| self.file_hover_key(x, y)).or_else(|| self.welcome_hover_key(x, y)) {
                 return k;
             }
             return match self.tool_hover_key(x, y) {
@@ -1352,7 +1382,7 @@ impl App {
         self.invalidate();
     }
 
-    fn zoom(&mut self, delta: f32) {
+    pub fn zoom(&mut self, delta: f32) {
         let fam = self.cfg.font_family.clone();
         let pt = if delta == 0.0 { self.cfg.font_size } else { (self.gfx.font_pt + delta).clamp(6.0, 40.0) };
         let scale = self.gfx.scale;
@@ -1867,6 +1897,9 @@ impl App {
                 }
                 json!({"ok": true, "picked": pick, "items": labels, "ids": items.iter().filter(|i| i.0 != 0).map(|i| i.0).collect::<Vec<_>>(), "toast": self.toast.as_ref().map(|t| t.0.clone())})
             }
+            "settings" if crate::dev() => self.settings_state(),
+            "keycard" if crate::dev() => self.keycard_state(),
+            "welcome" if crate::dev() => self.welcome_state(j),
             // Another screen scaling, as if the window moved to such a screen (for pictures).
             "scale" if crate::dev() => {
                 self.set_scale(j.get("to").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32);
@@ -2239,6 +2272,7 @@ impl App {
             if vk == VK_CONTROL {
                 self.invalidate();
             }
+            self.keycard_hold(ctrl, shift, alt);
             return false;
         }
         // A key pressed while Right Alt is held for talking: it is a shortcut (AltGr+E = é),
@@ -2265,8 +2299,10 @@ impl App {
         if self.menu_key(vk, ctrl, shift, alt) {
             return true;
         }
-        if let Some(used) = self.vim_card_key(vk, ctrl, shift, alt) {
-            return used;
+        for card in [App::keycard_key, App::settings_key, App::vim_card_key] {
+            if let Some(used) = card(self, vk, ctrl, shift, alt) {
+                return used;
+            }
         }
         if self.update_card_open() && self.update_card_key(vk, ctrl, shift, alt) {
             return true;
@@ -2337,6 +2373,14 @@ impl App {
             }
         }
 
+        // F1: all shortcuts. Full-screen programs like htop keep the key for their own help.
+        if vk == VK_F1 && !ctrl && !shift && !alt && self.find_file_wants_key() {
+            self.keycard_open();
+            return true;
+        }
+        if self.welcome_key(vk, ctrl, shift, alt) {
+            return true;
+        }
         // The Git page: its list and what you type in it.
         if self.git_key(vk, ctrl, shift, alt) {
             return true;
@@ -2431,7 +2475,7 @@ impl App {
                     return true;
                 }
                 VK_OEM_COMMA => {
-                    win::open_in_editor(&self.cfg.editor, &config::config_path().to_string_lossy(), None, None);
+                    self.settings_open();
                     return true;
                 }
                 0x43 if self.has_selection() => {
@@ -2539,7 +2583,7 @@ impl App {
         } else {
             String::from_utf16_lossy(&[ch])
         };
-        if self.asking() || self.vim_card_char(&s) || self.chrome_note_open() || self.name_box_char(&s) || self.finder_char(&s) || self.find_file_char(&s) {
+        if self.asking() || self.keycard_char(&s) || self.settings_char(&s) || self.vim_card_char(&s) || self.chrome_note_open() || self.name_box_char(&s) || self.finder_char(&s) || self.find_file_char(&s) {
             return;
         }
         if let Some((_, text)) = &mut self.ui.rename {
@@ -2818,6 +2862,8 @@ impl App {
         if on {
             // A folder may have become a git repo meanwhile: look the projects up again.
             self.look_at_projects(true);
+            self.settings_look();
+            self.welcome_look();
         }
         if !on && !crate::dev() {
             self.close_menu();
@@ -2856,7 +2902,8 @@ impl App {
             items.push((VIM_KEYS, "Change the Vim keys…".into()));
         }
         items.push((VIM, if self.cfg.vim { "Turn off Vim keys" } else { "Turn on Vim keys" }.into()));
-        items.push((SETTINGS, "Open settings\tCtrl+,".into()));
+        items.push((SETTINGS, "Settings\tCtrl+,".into()));
+        items.push((SHORTCUTS, "Keyboard shortcuts\tF1".into()));
         items.push((RELOAD, "Reload settings".into()));
         if let Some(t) = self.update_words() {
             items.push((UPDATE, t));
@@ -2897,13 +2944,15 @@ impl App {
                     return;
                 }
                 if cmd == SETTINGS {
-                    win::open_in_editor(&self.cfg.editor, &config::config_path().to_string_lossy(), None, None);
+                    self.settings_open();
+                    return;
+                }
+                if cmd == SHORTCUTS {
+                    self.keycard_open();
                     return;
                 }
                 if cmd == RELOAD {
-                    self.cfg = config::load_config();
-                    self.vim_load();
-                    self.zoom(0.0);
+                    self.settings_reload();
                     return;
                 }
                 if cmd == GIT {
@@ -2942,6 +2991,7 @@ impl App {
             }
             MenuCtx::Project => self.project_command(cmd),
             MenuCtx::Git(id) => self.git_place_command(id, cmd),
+            MenuCtx::Setting => self.settings_pick(cmd),
             MenuCtx::Link => self.link_command(cmd),
             MenuCtx::Tab(id) if cmd >= crate::accounts::PICK_BASE => {
                 if let Some(i) = self.tab_by_id(id) {
@@ -3074,7 +3124,7 @@ impl App {
     }
 
     pub fn pane_menu(&mut self, id: u64, x: i32, y: i32) {
-        if self.file_menu(id, x, y) {
+        if self.welcome_right_click(id) || self.file_menu(id, x, y) {
             return;
         }
         if self.is_git(id) {
@@ -3215,7 +3265,7 @@ impl App {
     /// A press while something is open on top: it goes there. Returns true when it did.
     fn press_on_top(&mut self, x: f32, y: f32, button: u8) -> bool {
         // A picture opened big: a click anywhere closes it.
-        if self.ask_mouse(x, y, button, true) || self.vim_card_mouse(x, y, button) || self.close_modal() || self.menu_mouse_down(x, y, button) || self.update_card_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
+        if self.ask_mouse(x, y, button, true) || self.keycard_mouse(x, y, button) || self.vim_card_mouse(x, y, button) || self.close_modal() || self.menu_mouse_down(x, y, button) || self.settings_mouse(x, y, button) || self.update_card_mouse_down(x, y, button) || self.share_card_mouse_down(x, y, button) || self.chrome_note_mouse_down(x, y, button) || (self.ui.name_box.is_some() && button != 0) || self.name_box_mouse_down(x, y) {
             return true;
         }
         if self.ui.finder.is_some() {
@@ -3309,7 +3359,7 @@ impl App {
             self.vim_click(id, r, x, y);
             return;
         }
-        if self.git_mouse_down(id, x, y, button, count, key(VK_SHIFT)) {
+        if self.welcome_mouse_down(id, x, y, button) || self.git_mouse_down(id, x, y, button, count, key(VK_SHIFT)) {
             return;
         }
         if self.panes.get(&id).is_some_and(|p| p.dormant.is_some()) {
@@ -3581,12 +3631,15 @@ impl App {
             Drag::None => {}
         }
         // A question or the card of a shared port is open: only its buttons react.
-        if self.ask_hover(x, y) || self.vim_card_hover(x, y) || self.update_card_hover(x, y) || self.share_card_hover(x, y) {
+        if self.ask_hover(x, y) || self.keycard_hover(x, y) || self.vim_card_hover(x, y) || self.update_card_hover(x, y) || self.share_card_hover(x, y) {
             return;
         }
         // A menu is open: only its lines react.
         if self.menu_hover(x, y) || self.chrome_note_open() {
             self.invalidate();
+            return;
+        }
+        if self.settings_hover(x, y) {
             return;
         }
         // A box is open on top: nothing under it reacts.
@@ -3857,7 +3910,7 @@ impl App {
     }
 
     pub fn on_wheel(&mut self, x: f32, y: f32, delta: i16) {
-        if self.asking() || self.vim_card_wheel(delta) || self.menu_wheel(x, y, delta) {
+        if self.asking() || self.keycard_wheel(delta) || self.vim_card_wheel(delta) || self.menu_wheel(x, y, delta) || self.settings_wheel(delta) {
             return;
         }
         if self.update_card_open() || self.share_card_open() || self.chrome_note_open() || self.ui.name_box.is_some() || self.finder_wheel(delta) || self.find_file_wheel(delta) || self.diff_wheel(delta) {
@@ -4040,11 +4093,14 @@ impl App {
 
     pub fn cursor_for(&self, x: f32, y: f32) -> u16 {
         // 0 arrow, 1 ibeam, 2 hand, 3 size-we, 4 size-ns
-        if let Some(c) = self.ask_cursor(x, y).or_else(|| self.vim_card_cursor(x, y)) {
+        if let Some(c) = self.ask_cursor(x, y).or_else(|| self.keycard_cursor(x, y)).or_else(|| self.vim_card_cursor(x, y)) {
             return c;
         }
         if self.menu_open() {
             return 0;
+        }
+        if let Some(c) = self.settings_cursor(x, y) {
+            return c;
         }
         if let Some(c) = self.update_card_cursor(x, y).or_else(|| self.share_card_cursor(x, y)).or_else(|| self.chrome_note_cursor(x, y)) {
             return c;
@@ -4069,7 +4125,7 @@ impl App {
         if self.ui.modal.is_some() {
             return 0;
         }
-        if let Some(c) = self.git_cursor(x, y).or_else(|| self.file_cursor(x, y)) {
+        if let Some(c) = self.git_cursor(x, y).or_else(|| self.file_cursor(x, y)).or_else(|| self.welcome_cursor(x, y)) {
             return c;
         }
         if let Some(b) = self.box_at(x, y) {
