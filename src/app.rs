@@ -1468,7 +1468,7 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             // A chat says its status again and again. `on_status` knows whether it is new.
             let status = matches!(&ev, AppEvent::Ipc(r) if r.json["cmd"] == "status");
-            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_) | AppEvent::Update(_) | AppEvent::Git(_) | AppEvent::Asleep(..)) {
+            if !status && !matches!(ev, AppEvent::Stats(_) | AppEvent::File(_) | AppEvent::Projects(_) | AppEvent::Share(_) | AppEvent::Update(_) | AppEvent::Git(_) | AppEvent::Usage(_) | AppEvent::Asleep(..)) {
                 paint = true;
             }
             match ev {
@@ -1507,6 +1507,7 @@ impl App {
                 AppEvent::Share(ev) => paint |= self.on_share(ev),
                 AppEvent::Update(ev) => paint |= self.on_update(ev),
                 AppEvent::Git(ev) => paint |= self.on_git(ev),
+                AppEvent::Usage(ev) => paint |= self.on_usage(ev),
                 AppEvent::Asleep(id, chat, question, used) => paint |= self.on_asleep(id, chat, question, used),
             }
         }

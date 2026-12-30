@@ -336,8 +336,15 @@ takes no room in the chat, except one empty line that Claude always keeps.
   again.
 - **Under the chat:** the model, the effort, and how full the context is. At the right end your pace,
   the network speed of the PC and the last commit. Point at one to read all of it.
-- The numbers come from Claude itself while a chat of that account runs. Without a running chat you see
-  the last ones, with their age.
+- **New without a chat:** every 5 minutes Grace asks Claude Code for the numbers of each account, and also
+  when you open the list and they are older than a minute. No message is sent, so it takes nothing from your
+  plan. A chat brings its numbers with every answer. Point at an account to see how new they are.
+- Grace asks only while you see the sidebar and somebody uses the PC. Without an answer it waits longer, up to
+  an hour, and shows the last numbers with their age.
+- "Not signed in?" means that Claude has no limits for this account: type `/login` in a chat of it. An account
+  that uses an API key has none either.
+- `limits_every` in the [settings](#settings) changes the 5 minutes. `0` switches it off. It needs Claude Code
+  2.1.169 or newer.
 - Your own `statusLine` setting is not changed. `status_in_grace = false` shows it in Grace too.
 
 ## Shortcuts
@@ -470,6 +477,7 @@ reason into its log.
 | `toolbar` | `true` | The bar under a Claude tab |
 | `input_box` | `false` | Open Rich input in every Claude tab from the start |
 | `status_in_grace` | `true` | Limits, model and context in Grace. `false`: your own status line in the chat. Counts for new chats |
+| `limits_every` | `5` | Ask Claude for the limits of each account every so many minutes, without a chat. `0`: never, then they come only with a chat |
 | `instant_typing` | `true` | Show typed letters before Claude draws them |
 | `chat_style` | `true` | Code boxes, bigger headings, dimmer tool calls. `false`: exactly what Claude draws |
 | `thumbnails` | `true` | Small pictures at the right edge |

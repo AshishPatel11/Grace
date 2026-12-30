@@ -1,6 +1,7 @@
 """Claude's status in Grace: the limits of every account in the sidebar, model and context in the
 bar under the chat. The numbers come the real way, through `grace --status`, with made-up JSON."""
 import gt,json,os,subprocess,time
+from pathlib import Path
 from t4_help import chat
 s=gt.send; ok=0; bad=[]
 def check(n,c,e=""):
@@ -83,6 +84,42 @@ try:
     # it is there after a restart, open as it was
     time.sleep(1.2); gt.stop(); gt.start(1280,780); check("numbers and panel come back",lim()["open"] and row("Main")["five"]==24 and row("Work")["week"]==58,lim())
     lim(open=False); still(); mv(700,300); time.sleep(2); s(cmd="list"); time.sleep(3); f=s(cmd="list")["frames"]; check("closed: only the network speed is drawn at rest",f<=30,f); print("idle frames in 3 s",f)
+    # without a chat: Claude is asked for the limits of each account, on a timer
+    def put(name,five=None,week=None,**more):
+        iso=lambda t:time.strftime("%Y-%m-%dT%H:%M:%S",time.gmtime(now()+t))+".123456+00:00" if t else None
+        w=lambda v:v and {"utilization":v[0],"resets_at":iso(v[1])}
+        (Path(D.get(name) or gt.CLAUDE)/"usage.json").write_text(json.dumps({"subscription_type":"max","rate_limits_available":True,"rate_limits":{"five_hour":w(five),"seven_day":w(week)},**more}))
+    def log(name):
+        f=Path(D.get(name) or gt.CLAUDE)/"asked.log"; return [l.split("\t") for l in f.read_text().splitlines()] if f.exists() else []
+    everybody=["Main",*D]; asks=lambda:[len(log(n)) for n in everybody]; tips=lambda:dict(zip(everybody,lim()["tips"]))
+    gt.stop(); c=A/"config.toml"; t=c.read_text(encoding="utf-8"); on="\n".join(["limits_every = 5",*[l for l in t.splitlines() if not l.startswith("limits_every")]])+"\n"
+    for n in everybody: (Path(D.get(n) or gt.CLAUDE)/"asked.log").unlink(missing_ok=True); (Path(D.get(n) or gt.CLAUDE)/"usage.json").unlink(missing_ok=True)
+    old=json.loads((A/"limits.json").read_text())
+    for l in old.values(): l["seen"]=now()-20*3600
+    (A/"limits.json").write_text(json.dumps(old))
+    put("Main",(3,9000),(44,200000)); put("Work",(100,2400),(90,300000)); put("Client",(0,None),(57,90000)); put("Studio",rate_limits=None); put("Spare",rate_limits_available=False,subscription_type=None,rate_limits=None)
+    try:
+        gt.start(1280,780); check("not asked by default in a test",asks()==[0]*5,asks()); gt.stop()
+        c.write_text(on,encoding="utf-8"); os.environ["ANTHROPIC_API_KEY"]="made-up"; gt.start(1280,int(780*K)); lim(open=True); still(); gt.shot("l12_before")
+        check("each account is asked once",wait(lambda:asks()==[1]*5 and not lim()["asking"],15),(asks(),lim()["asking"])); r={x["account"]:(x.get("five"),x.get("week"),x["line"]) for x in lim()["rows"]}
+        check("new numbers without a chat",r["Main"][:2]==(3,44) and r["Main"][2].startswith("resets in 2h") and r["Work"][:2]==(100,90) and r["Work"][2]=="full for 40m",r); check("5 hours that did not start",r["Client"]==(0,57,"ready"),r)
+        check("no numbers: the old ones stay, with their age",r["Studio"][:2]==(100,12) and "Updated 20h ago" in tips()["Studio"] and tips()["Studio"][-1].startswith("No answer the last time. Grace asks again in 5m"),(r,tips()["Studio"])); check("not signed in",r["Spare"]==(None,None,"not signed in?") and "/login" in tips()["Spare"][-1],(r,tips()["Spare"]))
+        check("the tip says how new",tips()["Main"][-2:]==["Updated just now","Grace asks again in 5m"],tips()["Main"])
+        q=log("Main")[0]; check("no message, no tools, no hooks, no chat file, no tidying up",all(x in q[2] for x in ("-p ","--safe-mode","--strict-mcp-config","--no-session-persistence",'--settings {"cleanupPeriodDays":36500}')) and json.loads(q[3])["request"]["subtype"]=="get_usage",q)
+        check("a key wins only for the normal account",[log(n)[0][1] for n in everybody]==["true","false","false","false","false"],[log(n)[0][1] for n in everybody])
+        mv(700,300); time.sleep(.3); gt.shot("l13_asked"); x,y,w,h=lim()["rings"][0]; mv(x+w/2,y+h/2); time.sleep(.3); gt.shot("l14_asked_tip"); mv(700,300)
+        check("kept on disk",json.loads((A/"limits.json").read_text())[""]["five"]["used"]==3)
+        # signed in since then, and a first answer in a chat
+        p=lim()["pane"]; time.sleep(1.1); tell(p,D["Spare"],five=(6,9000),week=(2,400000),api=100,sid="new"); check("signed in: the chat's numbers count",row("Spare")["line"].startswith("resets in 2h") and row("Spare")["five"]==6 and not any("/login" in l for l in tips()["Spare"]),(row("Spare"),tips()["Spare"]))
+        # opening the list: only numbers older than a minute are asked for again
+        lim(open=False); still(); lim(open=True); time.sleep(2.5); check("opened again: too soon",asks()==[1]*5,asks())
+        old=json.loads((A/"limits.json").read_text()); gt.stop(); old[""]["seen"]=now()-90; old[D["Work"]]["seen"]=now()-200; old[D["Client"]]["seen"]=now()-400; (A/"limits.json").write_text(json.dumps(old)); lim_open=json.loads((A/"session.json").read_text()).get("limits_open"); gt.start(1280,int(780*K))
+        check("only the old ones after a start",wait(lambda:asks()==[1,1,2,2,1],12) and lim_open,(asks(),lim_open)); lim(open=False); still(); time.sleep(1.2); check("still so",asks()==[1,1,2,2,1],asks()); lim(open=True); check("opened: sooner",wait(lambda:asks()==[2,2,2,2,1],6),asks())
+    finally:
+        os.environ.pop("ANTHROPIC_API_KEY",None)
+        if gt.hwnd(): gt.stop()
+        c.write_text(t,encoding="utf-8")
+    gt.start(1280,780)
     # your own status line, if you want that
     gt.stop(); c=A/"config.toml"; t=c.read_text(encoding="utf-8")
     try:

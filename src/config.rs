@@ -47,6 +47,9 @@ pub struct Config {
     /// the sidebar, model and context in the bar under the chat (limits.rs). Off = the chat
     /// has your own status line.
     pub status_in_grace: bool,
+    /// Ask Claude for the limits of each account every so many minutes, without a chat
+    /// (usage.rs). 0 = never: then they come only with a chat.
+    pub limits_every: u32,
     /// Letters typed into Claude's own input line show at once, before Claude draws them
     /// (Claude can stall for a few hundred ms in a long chat).
     pub instant_typing: bool,
@@ -134,6 +137,7 @@ impl Default for Config {
             input_box: false,
             toolbar: true,
             status_in_grace: true,
+            limits_every: 5,
             instant_typing: true,
             thumbnails: true,
             chat_style: true,
@@ -162,11 +166,15 @@ impl Config {
     }
 
     /// True when the profile starts Claude directly (no shell under it).
-    pub fn is_claude_command(command: &str) -> bool {
+    /// The program of a command, without what it is given.
+    pub fn program(command: &str) -> &str {
         let t = command.trim();
         // "C:\Users\Ann Lee\claude.exe" has a space inside the quotes.
-        let first = t.strip_prefix('"').map_or_else(|| t.split(' ').next(), |t| t.split('"').next()).unwrap_or("");
-        let exe = first.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+        t.strip_prefix('"').map_or_else(|| t.split(' ').next(), |t| t.split('"').next()).unwrap_or("")
+    }
+
+    pub fn is_claude_command(command: &str) -> bool {
+        let exe = Self::program(command).rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
         exe == "claude" || exe == "claude.exe"
     }
 }
@@ -261,6 +269,7 @@ fn default_file_text(cfg: &Config) -> String {
          # editor           : \"code\" opens clicked files in VS Code at the line. \"\" = default app.\n\
          # open_files_in    : Ctrl+click on a path: \"grace\" shows it next to the chat, \"editor\" opens your editor.\n\
          # status_in_grace  : limits, model and context show in Grace. false = your own status line in the chat.\n\
+         # limits_every     : ask Claude for the limits of each account every so many minutes. No message is sent. 0 = never.\n\
          # voice_engine     : the mic. \"auto\" = Whisper on this PC (downloaded when you first click the mic, about 160 MB).\n\
          #                    Or Windows' engines: \"windows\", \"modern\", \"offline\", \"win+h\".\n\
          # voice_model      : Whisper model: \"base.en\" (fast) or \"small.en\" (better, 488 MB, slower).\n\

@@ -57,6 +57,7 @@ mod thumbs;
 mod blink;
 mod toolbar;
 mod update;
+mod usage;
 mod vim;
 mod vimbox;
 mod vimcard;

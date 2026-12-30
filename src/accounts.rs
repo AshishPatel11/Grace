@@ -351,6 +351,17 @@ fn is_login_var(name: &str) -> bool {
         || n == "CLAUDE_CODE_PROJECT_DIR_NAME"
 }
 
+/// The same for a program without a tab: it runs with this account and its login.
+pub fn run_as(c: &mut std::process::Command, account: &str) {
+    if account.is_empty() {
+        return;
+    }
+    for (k, _) in std::env::vars_os().filter(|(k, _)| is_login_var(&k.to_string_lossy())) {
+        c.env_remove(k);
+    }
+    c.env("CLAUDE_CONFIG_DIR", account);
+}
+
 /// While this lives, Grace's own environment has no login variables (see `hide_logins`).
 pub struct Hidden(Vec<(OsString, OsString)>);
 

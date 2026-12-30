@@ -97,6 +97,8 @@ pub enum AppEvent {
     Share(crate::share::ShareEvent),
     Update(crate::update::UpdateEvent),
     Git(crate::gitview::GitEvent),
+    /// Claude's answer about the limits of an account (usage.rs).
+    Usage(crate::usage::UsageEvent),
     /// What you asked last in the chat of a sleeping pane, and when it was used (sleep.rs).
     Asleep(u64, String, Option<String>, Option<std::time::SystemTime>),
 }

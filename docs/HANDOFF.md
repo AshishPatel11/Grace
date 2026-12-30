@@ -31,6 +31,7 @@ Microsoft Store as "Grace Terminal".
 | Sleeping chat, new look: option B in `docs/sleep-options/all-options.png` (`src/sleep.rs`) | Done, window tests. How it came out: `docs/sleep-options/built/` |
 | QR code on the sharing card in the website's look (`src/lightcode.rs`) | Done, t10. A real phone has to scan it once: the corner marks are rings, and OpenCV finds only square ones |
 | Hindi and other scripts whose letters join (`src/script.rs`), Microsoft's newer console inside `grace.exe` (`src/console.rs`, `vendor/conpty`) | Done, t25. Also looked at with the real Claude and a stand-in server |
+| Limits of every account without a chat (`src/usage.rs`) | Done, t13. Also tried with the real Claude and a stand-in server. It uses a question that Anthropic does not describe |
 | Website | Online |
 
 ## Start on the other PC
@@ -44,7 +45,7 @@ Microsoft Store as "Grace Terminal".
    cargo test -j 4
    ```
 
-   All 254 unit tests must pass. The window tests: `python tests/window/run_all.py`.
+   All 257 unit tests must pass. The window tests: `python tests/window/run_all.py`.
 4. `.\target\release\grace.exe --install` puts it in the place of the installed Grace, also while that one runs.
    **Do not close or restart Grace yourself:** you may be running inside it, and closing it stops every chat.
    Ask the user to start it again when the chats are done.

@@ -25,7 +25,7 @@ with the console of Windows, not the one inside `grace.exe`.
 | t10 | Sharing a dev server with a link, with a stand-in for Microsoft's tool: the card, every state, no program stays behind. Reads the QR code when OpenCV for Python is there |
 | t12 | Saved tabs: closed while a chat works, ended by force, Windows shutting down, `/clear`, a damaged file, started again at once |
 | t11 | Menus: mouse, keys, submenus, narrow windows, 150% scaling |
-| t13 | Claude's status in Grace: the limits of five accounts, the bar under a tab with more and less room, a restart, switched off |
+| t13 | Claude's status in Grace: the limits of five accounts, the bar under a tab with more and less room, a restart, asked without a chat, switched off |
 | t14 | The Rich input box: Send by click and Enter, many lines, narrow, 150%, in a shell |
 | t15 | The installer in `grace.exe`: the question, install, update while Grace runs, uninstall, quiet |
 | t16 | First start: no Claude Code on the PC, no git, the speech model for the mic |

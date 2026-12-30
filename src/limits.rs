@@ -11,8 +11,9 @@
 //! to the window through the pipe, prints nothing and ends. Claude runs it when something
 //! happens in the chat, not on a timer.
 //!
-//! An account without an open chat tells nothing: then its last numbers show, and their age.
-//! Grace never reads a login to ask for more.
+//! An account without an open chat tells nothing. For those `usage.rs` asks Claude every few
+//! minutes. When that brings nothing, the last numbers show, and their age. Grace never reads a
+//! login to ask for more.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -28,6 +29,7 @@ use crate::gfx::Rgb;
 use crate::layout::Rect;
 use crate::projects::SKINS;
 use crate::theme::*;
+use crate::usage::Asked;
 
 const FIVE_HOURS: i64 = 5 * 3600;
 /// Two reset times closer than this belong to the same window.
@@ -60,7 +62,7 @@ pub const KEY: u64 = 13 << 40;
 /// Measure the network speed? Only while somebody can see it (procmon.rs).
 pub static NET_ON: AtomicBool = AtomicBool::new(false);
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -153,9 +155,13 @@ pub struct Window {
 }
 
 impl Window {
+    pub fn new(used: f32, resets: i64) -> Window {
+        Window { used: used.clamp(0.0, 100.0), resets }
+    }
+
     fn read(v: Option<&Value>) -> Option<Window> {
         let used = v?.get("used_percentage")?.as_f64()? as f32;
-        Some(Window { used: used.clamp(0.0, 100.0), resets: v?.get("resets_at")?.as_f64()? as i64 })
+        Some(Window::new(used, v?.get("resets_at")?.as_f64()? as i64))
     }
 
     fn used_at(&self, now: i64) -> f32 {
@@ -344,16 +350,48 @@ pub struct Panel {
     shown: String,
     /// How often a chat told its status (for tests).
     told: u64,
+    /// Account id -> the last question without a chat (usage.rs).
+    pub asked: HashMap<String, Asked>,
+    /// A Claude without a window is being asked now.
+    pub asking: bool,
+    /// The list was just opened: ask sooner.
+    pub soon: bool,
+    /// Since when this window runs.
+    pub since: Instant,
 }
 
 impl Default for Panel {
     fn default() -> Self {
         let known = load();
-        Panel { open: false, rect: Rect::default(), glide: None, scroll: 0.0, max_scroll: 0.0, saved: known.clone(), known, net: None, commits: Vec::new(), shown: String::new(), told: 0 }
+        Panel { open: false, rect: Rect::default(), glide: None, scroll: 0.0, max_scroll: 0.0, saved: known.clone(), known, net: None, commits: Vec::new(), shown: String::new(), told: 0, asked: HashMap::new(), asking: false, soon: false, since: Instant::now() }
     }
 }
 
 impl Panel {
+    /// When an account's numbers were surely right the last time. 0: never.
+    pub fn seen(&self, account: &str) -> i64 {
+        self.known.get(account).map_or(0, |l| l.seen)
+    }
+
+    /// Numbers straight from the server.
+    pub fn sure(&mut self, account: &str, five: Option<Window>, week: Option<Window>) {
+        let l = self.known.entry(account.into()).or_default();
+        *l = Limits { five: newer(l.five, five, true), week: newer(l.week, week, true), seen: now() };
+    }
+
+    /// The last question for an account, when no chat had newer numbers since then.
+    fn last_word(&self, account: &str) -> Option<&Asked> {
+        self.asked.get(account).filter(|a| a.at >= self.seen(account))
+    }
+
+    /// The line under an account's name, and its colour when it is bad news.
+    fn says(&self, account: &str, now: i64) -> (String, Option<Rgb>) {
+        if self.last_word(account).is_some_and(|a| a.no_plan) {
+            return ("not signed in?".into(), None);
+        }
+        self.known.get(account).map_or(("no numbers yet".into(), None), |l| l.says(now))
+    }
+
     /// 0 to 1 while it moves, None at rest.
     fn going(&self) -> Option<f32> {
         self.glide.map(|(t, ..)| 1.0 - (1.0 - (t.elapsed().as_secs_f32() * 1000.0 / GLIDE_MS).min(1.0)).powi(3)).filter(|p| *p < 1.0)
@@ -431,7 +469,7 @@ impl App {
     }
 
     /// Written when a number changed, or when the last look on disk is five minutes older.
-    fn save_limits(&mut self) {
+    pub fn save_limits(&mut self) {
         let p = &mut self.limits;
         let same = p.known.len() == p.saved.len()
             && p.known.iter().all(|(k, l)| p.saved.get(k).is_some_and(|s| s.five == l.five && s.week == l.week && l.seen - s.seen < 300));
@@ -462,11 +500,12 @@ impl App {
         let hidden = unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(self.hwnd) }.as_bool();
         NET_ON.store(self.info_shown() > 0 && !hidden, Ordering::Relaxed);
         self.limits.net = net;
+        self.usage_tick(hidden);
         self.limits_changed()
     }
 
     /// Do the panel and the bar show something else than the last time this was asked?
-    fn limits_changed(&mut self) -> bool {
+    pub fn limits_changed(&mut self) -> bool {
         let rows = if self.cfg.status_in_grace && self.side_w() > 0.0 { self.limits_words() } else { Value::Null };
         let info: Vec<String> = self.info_pieces(self.info_shown()).into_iter().flatten().map(|p| p.0).collect();
         let shows = format!("{rows}{info:?}");
@@ -517,8 +556,8 @@ impl App {
             .accounts
             .iter()
             .map(|a| match self.limits.known.get(&a.dir) {
-                Some(l) => json!({"account": a.name, "five": l.five_now(now).round(), "week": l.week_now(now).round(), "line": l.says(now).0}),
-                None => json!({"account": a.name, "line": "no numbers yet"}),
+                Some(l) => json!({"account": a.name, "five": l.five_now(now).round(), "week": l.week_now(now).round(), "line": self.limits.says(&a.dir, now).0}),
+                None => json!({"account": a.name, "line": self.limits.says(&a.dir, now).0}),
             })
             .collect();
         json!({"rows": rows})
@@ -538,6 +577,9 @@ impl App {
         let tool = self.ui.tools.iter().find(|t| t.id == id);
         out["pane"] = id.into();
         out["told"] = self.limits.told.into();
+        out["asked"] = self.accounts.iter().map(|a| self.limits.asked.get(&a.dir).map_or(Value::Null, |a| json!([a.at, a.fails, a.no_plan]))).collect();
+        out["asking"] = self.limits.asking.into();
+        out["tips"] = (0..self.accounts.len()).map(|i| json!(self.account_tip(i))).collect();
         out["extras"] = self.extras().map(|(k, v)| json!([k, v])).to_vec().into();
         out["info"] = json!({"rect": tool.map(|t| r4(t.info)), "more": tool.map(|t| t.more), "says": self.info_pieces(tool.map_or(0, |t| t.more)).iter().map(|p| p.iter().map(|w| w.0.as_str()).collect::<String>()).collect::<Vec<_>>()});
         out["chat"] = self.panes.get(&id).and_then(|p| p.status.as_ref()).map_or(Value::Null, |s| {
@@ -568,6 +610,7 @@ impl App {
         let p = &mut self.limits;
         p.glide = Some((Instant::now(), p.rect.bottom() - p.top(), p.openness()));
         p.open = !p.open;
+        p.soon = p.open;
         p.scroll = 0.0;
         self.layout_side();
         self.invalidate();
@@ -726,7 +769,7 @@ impl App {
                 }
                 right = lx - 40.0 * s;
             }
-            let (says, ink) = l.map_or(("no numbers yet".into(), None), |l| l.says(now));
+            let (says, ink) = p.says(&acc.dir, now);
             let w = (right - tx).max(10.0);
             g.text_kept(&acc.name, &g.ui_bold, Rect::new(tx, r.cy() - 18.5 * s, w, 20.0 * s), WHITE, if mine { 0.96 } else { 0.86 } * words);
             g.text_kept(&says, &g.ui_sub, Rect::new(tx, r.cy() - 1.0 * s, w, 18.0 * s), ink.unwrap_or(QUIET), words);
@@ -735,7 +778,7 @@ impl App {
         if b < 0.5 {
             let left = self.ring_rect(fit - 1, 0.0).right() + 12.0 * s;
             if let Some(l) = self.limits.known.get(&here) {
-                let t = format!("{:.0}% · {}", l.five_now(now), l.says(now).0);
+                let t = format!("{:.0}% · {}", l.five_now(now), p.says(&here, now).0);
                 if n > fit {
                     // No room for all rings: none for words either.
                 } else if g.measure(&t, &g.ui_sub) < ax - 12.0 * s - left {
@@ -884,6 +927,30 @@ impl App {
         out
     }
 
+    /// An account's limits in words, how old they are and when newer ones come.
+    fn account_tip(&self, i: usize) -> Vec<String> {
+        let (now, every, id) = (now(), self.usage_every(), &self.accounts[i].dir);
+        let mut lines = vec![self.accounts[i].name.clone()];
+        let (l, asked) = (self.limits.known.get(id), self.limits.asked.get(id));
+        if let Some(l) = l {
+            for (name, w) in [("5 hours", l.five), ("Week", l.week)] {
+                let Some(w) = w else { continue };
+                let reset = if w.resets > now { format!("resets in {}", span(w.resets - now)) } else { "not started".into() };
+                lines.push(format!("{name}: {:.0}% used, {reset}", w.used_at(now)));
+            }
+            lines.push(format!("Updated {}", ago(now - l.seen)));
+        }
+        let again = || format!("Grace asks again in {}", span(crate::usage::next(self.limits.seen(id), asked, every, false) - now));
+        match self.limits.last_word(id) {
+            _ if every == 0 => lines.push(if l.is_some() { "Newer numbers come with a chat" } else { "Send one message with this account to see its limits" }.into()),
+            Some(a) if a.no_plan => lines.push("Claude has no limits for this account. To sign in, type /login in a chat of it".into()),
+            Some(a) if a.fails > 0 => lines.push(format!("No answer the last time. {}", again())),
+            None if l.is_none() => lines.push("Grace asks for its limits now".into()),
+            _ => lines.push(again()),
+        }
+        lines
+    }
+
     /// What the mouse is on, in more words: an account's ring, or the status of a chat.
     pub fn paint_limits_tip(&self) {
         let (mx, my) = self.ui.mouse;
@@ -891,22 +958,7 @@ impl App {
             return;
         }
         let (lines, at) = if let Some(i) = self.limits_row(mx, my) {
-            let now = now();
-            let mut lines = vec![self.accounts[i].name.clone()];
-            match self.limits.known.get(&self.accounts[i].dir) {
-                Some(l) => {
-                    for (name, w) in [("5 hours", l.five), ("Week", l.week)] {
-                        let Some(w) = w else { continue };
-                        let reset = if w.resets > now { format!("resets in {}", span(w.resets - now)) } else { "started again".into() };
-                        lines.push(format!("{name}: {:.0}% used, {reset}", w.used_at(now)));
-                    }
-                    if now - l.seen > 120 {
-                        lines.push(format!("Last seen {}. Newer numbers come with a chat.", ago(now - l.seen)));
-                    }
-                }
-                None => lines.push("Send one message with this account to see its limits.".into()),
-            }
-            (lines, self.ring_rect(i, self.limits.openness()))
+            (self.account_tip(i), self.ring_rect(i, self.limits.openness()))
         } else if let Some(t) = self.toolbar_at(mx, my).filter(|t| t.status.contains(mx, my) || t.info.contains(mx, my)) {
             let words = self.extras().map(|(k, v)| format!("{k}: {v}"));
             match self.chat_status(t.id).filter(|_| t.status.contains(mx, my)) {

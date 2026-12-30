@@ -49,7 +49,10 @@ cargo test
   commands through folder links. Only a short list of harmless settings is copied (`COPIED`). Hooks,
   plugins, the status line and keys are left out on purpose.
 - **Limits**: Claude runs `grace --status` as its status line command. That passes what Claude tells it to
-  the open window through the local pipe.
+  the open window through the local pipe. For accounts without a chat, `usage.rs` starts Claude without a
+  window every few minutes and asks it "get_usage". Anthropic does not describe that question, so it can stop
+  working with a new Claude: then the numbers get old, and nothing else happens. Read the top of `usage.rs`
+  before you change that start: it must not run hooks, delete old chats or lose a login.
 
 ## Where things are
 
@@ -69,7 +72,7 @@ cargo test
 | `changes.rs`, `diffview.rs` | What changed in the git folder |
 | `git.rs`, `gitview.rs`, `gitplace.rs` | The Git page: running git and the lines of the graph, the page, and where it stands |
 | `finder.rs`, `folders.rs` | Search over old chats. Claude in another folder |
-| `accounts.rs`, `chrome.rs`, `limits.rs` | Accounts and moving a chat, Chrome profiles, limits and model |
+| `accounts.rs`, `chrome.rs`, `limits.rs`, `usage.rs` | Accounts and moving a chat, Chrome profiles, limits and model, asking for limits without a chat |
 | `share.rs`, `sharecard.rs`, `lightcode.rs` | Sharing a dev server, its card, the QR code on it |
 | `update.rs` | Looks for a newer Grace: the row in the sidebar and its card |
 | `setup.rs`, `missing.rs` | The installer inside `grace.exe`. What a tab shows when Claude Code or git is not there |

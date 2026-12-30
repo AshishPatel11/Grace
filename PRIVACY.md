@@ -1,9 +1,10 @@
 # Privacy
 
-This page says what Grace reads, writes and sends. It was checked against the code on 2026-12-29.
+This page says what Grace reads, writes and sends. It was checked against the code on 2026-12-30.
 
 **In short:** Grace has no tracking, no statistics, no crash reports and no account. There is no server
-of ours. Once a day it looks if there is a newer Grace, and you can switch that off. It never opens the files with your Claude sign-in.
+of ours. Once a day it looks if there is a newer Grace. Every few minutes it lets Claude Code look how much of
+your plan is used. You can switch both off. It never opens the files with your Claude sign-in.
 
 Grace is only the window. **Claude Code runs inside it and talks to Anthropic**, as in any other
 terminal. What it sends is described in
@@ -15,6 +16,7 @@ program you start in a tab.
 | What | When | How to stop it |
 |---|---|---|
 | **The question if there is a newer Grace.** It goes to `api.github.com`, which sees your IP address, as with every website you open. No name, no chat and nothing about you is sent along. Grace from the Microsoft Store asks Windows' Store service instead | Once a day, while Grace runs | `check_updates = false` in the [settings](docs/GUIDE.md#settings) |
+| **The question how much of your plan is used.** Grace starts your Claude Code without a window, once for each account. Claude Code asks Anthropic, with its own sign-in, and renews that when it is old, as in every start. No message and nothing of your chats or files is sent, and it takes nothing from your plan. Grace gets only the numbers | Every 5 minutes for each account, only while you can see the limits in the sidebar and somebody uses the PC | `limits_every = 0` in the [settings](docs/GUIDE.md#settings) |
 | **The speech model is downloaded.** Three files, about 160 MB, from `github.com` and `huggingface.co`. They see your IP address, as with every download. Nothing about you is sent along | Only when you click the mic button or press Ctrl+Shift+M and the files are not there yet. It happens once. The bigger model has 488 MB | Do not click the mic, or use Windows' own engine: `voice_engine = "offline"` |
 | **A dev server you share.** What visitors ask for and what your server answers goes through Microsoft's servers. While you share, a tunnel with a random name is on your Microsoft or GitHub account for dev tunnels. The tool `devtunnel` sends its own usage data to Microsoft | Only after you click Share. "Anyone with the link" asks once more | Do not share, or click Stop sharing. It also stops when the tab or Grace closes |
 | **Your voice**, but only with Windows' online speech engine | Only if you set `voice_engine` to `modern`, `windows` or `win+h`. The normal engine works on your PC | Keep `voice_engine = "auto"`, or use `offline` |
@@ -26,7 +28,7 @@ program you start in a tab.
 That is the whole list. How it was checked: Grace's code has no part that opens an internet connection.
 The finished `grace.exe` does not load Windows' files for internet connections (`ws2_32`, `winhttp`,
 `wininet`). It reaches the internet only through other programs: Windows' `curl` for the download
-and the question for updates, Windows' Store service,
+and the question for updates, Windows' Store service, Claude Code,
 `devtunnel`, Windows' speech engine, and your browser.
 
 ## What Grace reads

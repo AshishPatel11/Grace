@@ -111,7 +111,7 @@ def config(claude):
     editor.write_text('@>>"%~dp0editor.log" echo %2\n', newline="\r\n")
     # GT_CONSOLE=windows: with the console of Windows, not the one inside grace.exe (console.rs).
     own = str(os.environ.get("GT_CONSOLE") != "windows").lower()
-    return (f"editor = '{editor.as_posix()}'\nvoice_engine = \"offline\"\nown_console = {own}\n"
+    return (f"editor = '{editor.as_posix()}'\nvoice_engine = \"offline\"\nown_console = {own}\nlimits_every = 0\n"
             f'claude_command = "{claude.as_posix()}"\nnotify_popup = false\ndefault_profile = "Claude"\n'
             f'[[profiles]]\nname = "Claude"\ncommand = "{claude.as_posix()}"\n'
             '[[profiles]]\nname = "PowerShell"\ncommand = "powershell.exe -NoLogo -NoProfile"\n')
@@ -179,6 +179,10 @@ def settings():
     if want := os.environ.get("GT_CONSOLE"):
         rest = [l for l in cfg.read_text(encoding="utf-8").splitlines() if not l.startswith("own_console")]
         cfg.write_text("\n".join([f"own_console = {str(want != 'windows').lower()}", *rest]) + "\n", encoding="utf-8")
+    # Nor does a test ask for limits by itself, also not with settings from an older run.
+    t = cfg.read_text(encoding="utf-8")
+    if not any(l.startswith("limits_every") for l in t.splitlines()):
+        cfg.write_text("limits_every = 0\n" + t, encoding="utf-8")
     # A program from another folder (GT_EXE) would ask first if it should be installed.
     (cfg.parent / "run_only.json").write_text(json.dumps([str(EXE.parent)]))
 
