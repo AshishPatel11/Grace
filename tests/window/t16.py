@@ -34,7 +34,7 @@ gt.CLAUDE.mkdir(parents=True, exist_ok=True); gt.settings(); gt.projects()
 # Everything else is as on a new PC. (The normal voice engine would start a download.)
 (DATA / "config.toml").write_text('voice_engine = "offline"\nnotify_popup = false\n')
 try:
-    first_start(); link = wait(lambda: dump().get("setup_link")); check("no Claude: the tab has a card with a link", link and dump()["sleeping"], dump()); gt.shot("f1_no_claude")
+    first_start(); wait(lambda: dump().get("setup_link")); time.sleep(.4); link = dump().get("setup_link"); check("no Claude: the tab has a card with a link", link and dump()["sleeping"], dump()); gt.shot("f1_no_claude")
     click(link[0] + 5, link[1] + 5); check("a click on it opens the setup page", "setup page" in (dump()["toast"] or "")); check("and does not try to start Claude", dump().get("setup_link"))
     s(cmd="key", vk=13); time.sleep(.4); check("Enter, still no Claude: the same card", wait(lambda: dump().get("setup_link")), dump())
     r = s(cmd="new_tab", profile="PowerShell"); check("a shell works without Claude, in your own folder", wait(lambda: str(USER).lower() in text(r["index"]).lower(), 15), text(r["index"]))

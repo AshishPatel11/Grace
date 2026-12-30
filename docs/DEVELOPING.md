@@ -157,6 +157,10 @@ The Store has the same `grace.exe`, in a package. What Grace does differently th
 
 1. Take the `grace.exe` that GitHub built (your own build has your Windows user name in it). Put its path in
    `GRACE_EXE` and run `python packaging/store/pack.py`. It makes `target/store/Grace-…-x64.msix`.
+   When GitHub has no free machine: 0.1.4 in the Store was built on the owner's PC, from the commit of the tag.
+   `--remap-path-prefix` took the user name out. Give it with `cargo --config`, in
+   `target.x86_64-pc-windows-msvc.rustflags`. A `RUSTFLAGS` variable would switch off `.cargo/config.toml`.
+   Then look for your user name in the file, and run `.github/check-exe.ps1`.
 2. The names in `packaging/store/identity.json` come from Partner Center (Grace > Product identity).
    They are not secret.
 3. Upload the file in Partner Center. The texts for the page are in
