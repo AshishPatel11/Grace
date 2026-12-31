@@ -14,6 +14,7 @@
 //!   it gets that one. Without it (`own_console = false`, or something failed), it uses Windows' own.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::core::HSTRING;
 use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
@@ -22,6 +23,14 @@ use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_SEARCH_
 const VERSION: &str = "1.25.2612.18001";
 const FILES: [(&str, &[u8]); 2] =
     [("OpenConsole.exe", include_bytes!("../vendor/conpty/OpenConsole.exe")), ("conpty.dll", include_bytes!("../vendor/conpty/conpty.dll"))];
+
+static LOADED: AtomicBool = AtomicBool::new(false);
+
+/// The newer console is in use. It passes on the marks "a frame starts" and "a frame ends" (mode
+/// 2026) in the right order. The one of Windows does not know them, and mixes them up.
+pub fn passes_frames() -> bool {
+    LOADED.load(Ordering::Acquire)
+}
 
 /// `%LOCALAPPDATA%\Grace\console`.
 fn home() -> Option<PathBuf> {
@@ -39,7 +48,10 @@ pub fn load() {
         unsafe { LoadLibraryExW(&dll, None, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32) }.map_err(|e| e.message())
     });
     match done {
-        Ok(_) => forget_others(&home),
+        Ok(_) => {
+            LOADED.store(true, Ordering::Release);
+            forget_others(&home)
+        }
         Err(e) => crate::log(&format!("console: the newer one does not work here, using Windows' own: {e}")),
     }
 }

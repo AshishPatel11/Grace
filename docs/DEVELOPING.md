@@ -96,6 +96,9 @@ Each file says at its top what it does and why.
   still takes one row. No way around that was found (Claude Code 2.1.357).
 - Claude Code draws links and struck-through text only for terminals it knows by name. So Grace sets
   `FORCE_HYPERLINK=1` and `CLAUDE_CODE_FORCE_STRIKETHROUGH=1` for its tabs.
+- For the same reason Claude Code does not mark its redraws as whole frames in Grace, and then half of one can be
+  drawn. So Grace sets `CLAUDE_CODE_FORCE_SYNC_OUTPUT=1`, but only with its own console: the one of Windows mixes
+  the marks up. After 150 ms without the end mark, the terminal library shows what is there.
 - Claude Code turns its full-screen view off after two starts that did not finish. Closing a tab while Claude
   still starts counts as one.
 

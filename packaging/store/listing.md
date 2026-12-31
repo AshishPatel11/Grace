@@ -30,6 +30,10 @@ The answers in a chat come live from an AI (Claude) that runs in Claude Code. Th
 
 A light terminal for Claude Code on Windows. Every chat in one window, sorted by project.
 
+## What's new (0.1.5)
+
+- Fixed: while you type to Claude, the cursor no longer flashes or jumps, and letters no longer break for a moment. This happened most on a busy PC.
+
 ## What's new (0.1.4)
 
 - Settings are inside Grace now: press Ctrl and the comma key.

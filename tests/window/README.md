@@ -38,6 +38,7 @@ with the console of Windows, not the one inside `grace.exe`.
 | t25 | Hindi, Thai and others: no letter gets lost, the table border stays in its column. The console part inside `grace.exe`: unpacked, changed by somebody, switched off, no place for it |
 | t26 | The ☰ menu, the settings (what lands in the file, a broken file, search, small windows), all shortcuts |
 | t27 | The first page of a new Grace, and when it comes back |
+| t28 | Claude redraws while you type: only whole frames, the cursor never flashes. With the console of Windows it must see half ones |
 | idle | Frames at rest and time per frame (only numbers) |
 | t23 | The row "Update ready", its card, the dot, GitHub's answer and a played Store. Nothing asks the internet |
 | t24 | The Git page: several repos, the graph, commit, push, pull, branches, a conflict, its place, a restart. Small repos of its own; the server is a folder |

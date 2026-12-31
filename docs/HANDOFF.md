@@ -33,6 +33,7 @@ GitHub and in the Microsoft Store as "Grace Terminal".
 | Hindi and other scripts whose letters join (`src/script.rs`), Microsoft's newer console inside `grace.exe` (`src/console.rs`, `vendor/conpty`) | Done, t25. Also looked at with the real Claude and a stand-in server |
 | Limits of every account without a chat (`src/usage.rs`) | Done, t13. Also tried with the real Claude and a stand-in server. It uses a question that Anthropic does not describe |
 | The ☰ button instead of the arrow, settings inside Grace (`src/settings.rs`), all shortcuts on F1 (`src/keycard.rs`), the first page (`src/welcome.rs`) | Done, t26 and t27. Pictures to choose from: `docs/menu-options/all-options.png`. The user wants no more icons at the top and the old menu |
+| Whole frames only: Claude marks its redraws (`CLAUDE_CODE_FORCE_SYNC_OUTPUT`, set in `src/pane.rs`), so the cursor does not flash while you type | Done, t28. Not with `own_console = false` |
 | Website | Online |
 
 ## Start on the other PC

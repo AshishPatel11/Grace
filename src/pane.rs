@@ -298,6 +298,13 @@ pub fn spawn(a: SpawnArgs<'_>) -> std::io::Result<(Live, Arc<Mutex<Option<EventL
     if std::env::var_os("CLAUDE_CODE_NO_FLICKER").is_none() && claude_wants_fullscreen(a.account) {
         env.insert("CLAUDE_CODE_NO_FLICKER".to_string(), "1".to_string());
     }
+    // Claude Code marks each redraw as one frame only for terminals it knows by name. Without the
+    // marks Grace can draw half a frame: the cursor flashes or jumps while you type, and letters
+    // are missing for a moment. The busier the PC, the more often. With them, the terminal
+    // library shows a frame only when all of it is there.
+    if crate::console::passes_frames() && std::env::var_os("CLAUDE_CODE_FORCE_SYNC_OUTPUT").is_none() {
+        env.insert("CLAUDE_CODE_FORCE_SYNC_OUTPUT".to_string(), "1".to_string());
+    }
     env.insert("GRACE_PANE".to_string(), a.pane.to_string());
     // The old name, for scripts made before the rename.
     env.insert("PULSETERM_PANE".to_string(), a.pane.to_string());
