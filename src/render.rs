@@ -637,6 +637,10 @@ impl App {
                 if *line >= l.start.line && *line <= l.end.line {
                     let c0 = if *line == l.start.line { l.start.column.0 } else { 0 };
                     let c1 = if *line == l.end.line { l.end.column.0 } else { cols - 1 };
+                    // Over two rows: not under the blanks at the end of one and the start of the other.
+                    let blank = |c: &usize| cells.get(*c).is_none_or(|c| c.c == ' ' || c.c == '\0');
+                    let c0 = (c0..c1).find(|c| !blank(c)).unwrap_or(c0);
+                    let c1 = (c0..=c1).rev().find(|c| !blank(c)).unwrap_or(c1);
                     let (x0, w) = (ox + c0 as f32 * cw, (c1 + 1 - c0) as f32 * cw);
                     let pad = (ch * 0.08).max(1.0);
                     g.round(Rect::new(x0 - cw * 0.25, y + pad, w + cw * 0.5, ch - 2.0 * pad), ch * 0.22, LINK_HOVER, 0.22);

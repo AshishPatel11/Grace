@@ -30,6 +30,11 @@ The answers in a chat come live from an AI (Claude) that runs in Claude Code. Th
 
 A light terminal for Claude Code on Windows. Every chat in one window, sorted by project.
 
+## What's new (0.1.6)
+
+- Fixed: links to files with spaces in their folder or name work now, also when the path goes on in the next line.
+- Small pictures show for image files with spaces in the name too.
+
 ## What's new (0.1.5)
 
 - Fixed: while you type to Claude, the cursor no longer flashes or jumps, and letters no longer break for a moment. This happened most on a busy PC.

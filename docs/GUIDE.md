@@ -200,6 +200,9 @@ the mouse.
 - **Ctrl+click** opens it at once. Code, text and pictures open inside Grace. PDF, video and Office
   files open in the app that Windows uses for them. Folders open in File Explorer. A program is not
   started: File Explorer shows where it is.
+- A path may have spaces (`C:\My Docs\plan one.md`), and go on in the next row. Grace then looks which
+  file is really there. It does not do that for a path to another PC (`\\server\...`): there a link
+  ends at the first space.
 - Grace opens web links (`http`, `https`) and mail links. Other kinds, like `vscode://`, can only be
   copied: with some of them a chat could start programs on your PC.
 - Look at the address before you open a link. The text of a link can differ from where it goes. The
